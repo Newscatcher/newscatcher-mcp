@@ -69,7 +69,18 @@ async def test_annotations():
     assert tools["start_research"].annotations.read_only_hint is False
     assert tools["update_monitor"].annotations.destructive_hint is True
     assert tools["edit_company_list"].annotations.destructive_hint is True
+    assert tools["resend_results"].annotations.destructive_hint is True
     assert tools["search_news"].meta["anthropic/alwaysLoad"] is True
+
+
+async def test_every_tool_sets_all_hints_explicitly():
+    """Some app directories reject a tool that leaves a hint out, even where the MCP spec has a default."""
+    for t in await list_tools(build_server(load_config())):
+        hints = t.annotations.model_dump(by_alias=True, exclude_none=True)
+        for hint in ("readOnlyHint", "destructiveHint", "openWorldHint"):
+            assert isinstance(hints.get(hint), bool), f"{t.name} does not set {hint}"
+        if hints["readOnlyHint"]:
+            assert hints["destructiveHint"] is False, t.name
 
 
 async def test_honours_toolsets_env(monkeypatch):

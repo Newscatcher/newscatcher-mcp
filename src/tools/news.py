@@ -29,7 +29,7 @@ from src.tools.params import (
     search_in,
 )
 
-READ_ONLY = {"readOnlyHint": True, "idempotentHint": True}
+READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True}
 Dim = Literal["source", "author", "country", "language"]
 
 
