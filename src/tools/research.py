@@ -597,7 +597,7 @@ def register_research_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="research",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_research(
         call: Call,
@@ -710,7 +710,7 @@ def register_research_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="research",
         api="agent",
-        annotations={"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False},
+        annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False},
     )
     async def resend_results(
         call: Call,

@@ -170,7 +170,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="monitors",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_monitor(
         call: Call,
@@ -227,7 +227,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="monitors",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_monitor_updates(
         call: Call,

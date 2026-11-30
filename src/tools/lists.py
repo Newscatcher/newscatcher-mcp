@@ -125,7 +125,7 @@ def register_list_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="lists",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_company_list(
         call: Call,

@@ -6,6 +6,12 @@
 - `GET /.well-known/openai-apps-challenge` serves the domain-verification token for publishing the server as an
   OpenAI app, as plain text, from `OPENAI_APPS_CHALLENGE_TOKEN`. Without the variable the path stays a 404.
 
+### Changed
+- Every tool sends `readOnlyHint`, `destructiveHint` and `openWorldHint` explicitly: the read-only tools now say
+  `destructiveHint: false`, as OpenAI app publishing requires.
+- `resend_results` is marked `destructiveHint: true`, since a webhook delivery cannot be undone; clients may ask for
+  confirmation before calling it.
+
 ## [0.4.0] - 2026-11-25
 
 Needs Agent API 1.19.2.
