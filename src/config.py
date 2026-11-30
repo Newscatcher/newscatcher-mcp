@@ -95,6 +95,8 @@ class Config:
     integration: str | None = None
     # Sign-in with a platform account; None keeps API keys as the only way in.
     oauth: OAuthConfig | None = None
+    # Domain-verification token served at /.well-known/openai-apps-challenge; None leaves that path a 404.
+    openai_apps_challenge: str | None = None
 
 
 def service_url(prefix: str, default_host: str, default_endpoint: str) -> str:
@@ -171,4 +173,5 @@ def load_config() -> Config:
         allow_key_in_url=os.getenv("NEWSCATCHER_ALLOW_KEY_IN_URL") == "1",
         integration=clean_integration(os.getenv("NEWSCATCHER_INTEGRATION")),
         oauth=load_oauth_config(),
+        openai_apps_challenge=(os.getenv("OPENAI_APPS_CHALLENGE_TOKEN") or "").strip() or None,
     )

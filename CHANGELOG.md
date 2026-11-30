@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+- `GET /.well-known/openai-apps-challenge` serves the domain-verification token for publishing the server as an
+  OpenAI app, as plain text, from `OPENAI_APPS_CHALLENGE_TOKEN`. Without the variable the path stays a 404.
+
 ## [0.4.0] - 2026-11-25
 
 Needs Agent API 1.19.2.

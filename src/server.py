@@ -9,7 +9,7 @@ from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool, ToolResult
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from src import VERSION
 from src.analytics import AnalyticsFlushMiddleware, init_analytics
@@ -164,6 +164,21 @@ def build_server(config: Config) -> FastMCP:
             JSONResponse: ``{"ok": true, "version": ...}``.
         """
         return JSONResponse({"ok": True, "version": VERSION})
+
+    if config.openai_apps_challenge is not None:
+        token = config.openai_apps_challenge
+
+        @mcp.custom_route("/.well-known/openai-apps-challenge", methods=["GET"])
+        async def openai_apps_challenge(request: Request) -> PlainTextResponse:
+            """Domain-verification token for publishing the server as an OpenAI app.
+
+            Args:
+                request (Request): The HTTP request.
+
+            Returns:
+                PlainTextResponse: The token, as plain text.
+            """
+            return PlainTextResponse(token)
 
     return mcp
 

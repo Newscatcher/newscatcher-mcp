@@ -41,6 +41,21 @@ def test_health(http):
     assert r.status_code == 200 and r.json()["ok"] is True
 
 
+def test_openai_apps_challenge_served_when_set(monkeypatch):
+    monkeypatch.setenv("OPENAI_APPS_CHALLENGE_TOKEN", " challenge-token-123 ")
+    _, app = create_app(load_config())
+    with TestClient(app) as client:
+        r = client.get("/.well-known/openai-apps-challenge")
+    assert r.status_code == 200
+    assert r.text == "challenge-token-123"
+    assert r.headers["content-type"].startswith("text/plain")
+
+
+def test_openai_apps_challenge_404_when_unset(http, monkeypatch):
+    monkeypatch.delenv("OPENAI_APPS_CHALLENGE_TOKEN", raising=False)
+    assert http.get("/.well-known/openai-apps-challenge").status_code == 404
+
+
 def test_post_without_key_gets_401_with_www_authenticate(http):
     r = http.post("/mcp", json=INIT, headers=HEADERS)
     assert r.status_code == 401
