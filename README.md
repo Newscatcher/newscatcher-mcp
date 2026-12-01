@@ -144,6 +144,7 @@ curl -X POST https://mcp.newscatcherapi.com/mcp \
 | `POSTHOG_APP` / `POSTHOG_ENVIRONMENT` | `newscatcher-mcp` / Vercel's `VERCEL_TARGET_ENV`, else `local` | Sent as `app` and `environment` on every event, so one PostHog project can hold several apps and environments. |
 | `POSTHOG_HOST` / `POSTHOG_PORT` | `us.i.posthog.com` / `443` | PostHog ingestion host (region) and port. |
 | `POSTHOG_IDENTITY_SALT` | – | Secret for pseudonymous caller ids (HMAC of the key). Without it callers stay anonymous. |
+| `OPENAI_APPS_CHALLENGE_TOKEN` | – | Domain-verification token for publishing as an OpenAI app; served as plain text at `/.well-known/openai-apps-challenge` (404 when unset). |
 | `NEWSCATCHER_API_KEY` | – | **Local stdio only.** Never used for HTTP requests. Do not set it on Vercel. |
 
 URLs are split into host / port / endpoint; the scheme is always https and defaults point at the

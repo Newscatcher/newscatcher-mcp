@@ -27,7 +27,7 @@ Base URL `https://api.newscatcherapi.com/agent` (define it once as a constant an
 | Add / fix | `POST /companies/lists/{id}/companies {companies}` · `PATCH /companies/lists/{id}/companies/{domain}` | |
 | Monitor | `POST /monitors {kind, …}` | `kind: "companies"` with `companies` or `list_id` (+ `query`), or `kind: "dataset"` with `from_run_id` |
 | List monitors | `GET /monitors` · `GET /monitors/{id}` | settings, schedule, `next_run_at`, `last_run_id`, `free` (the account's free monitor); `?q=&limit=&cursor=` searches and pages (`next_cursor`, `total`) |
-| Deliveries | `GET /monitors/{id}/stories?days=7` (companies) · `GET /monitors/{id}/rows` (dataset) | or per run: `GET /monitors/{id}/runs` → `GET /monitors/runs/{run_id}` |
+| Deliveries | `GET /monitors/{id}/stories` (companies; `days` narrows) · `GET /monitors/{id}/rows` (dataset) | newest first, `?limit=&offset=` pages through `total`; each story or row has its `run_id`. Or per run: `GET /monitors/{id}/runs` → `GET /monitors/runs/{run_id}` |
 | Pause / resume | `PATCH /monitors/{id} {"enabled": false}` · `{"enabled": true, "fill_gap": true}` | `POST /monitors/{id}/run` runs it now |
 | Webhooks | `"webhook_ids": [...]` on `POST /runs`, `POST /monitors` (and `keep_updated.webhook_ids`, default the run's) | ids from the Platform's Webhooks page; results arrive as `agent_run_completed` / `agent_monitor_results_ready` |
 | Resend | `POST /runs/{id}/webhooks/deliver` · `POST /monitors/{id}/webhooks/deliver` `{webhook_id?, run_id?}` | `202`; owner only, once a minute per webhook (`429 resend_too_soon`: don't retry) |

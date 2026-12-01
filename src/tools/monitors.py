@@ -75,6 +75,72 @@ def story_line(s: dict[str, Any], update: Any = None) -> str:
     )
 
 
+
+def feed_head(shown: int, total: Any, offset: int, noun: str, nouns: str) -> str:
+    """The line over one page of a monitor's feed: what it shows of the total and how to get the next page.
+
+    Args:
+        shown (int): Items on this page.
+        total (Any): The feed's total from the API (an int; anything else when unknown).
+        offset (int): Items skipped before this page.
+        noun (str): Singular item name.
+        nouns (str): Plural item name.
+
+    Returns:
+        str: e.g. ``"Rows 26-50 of 312, newest first. Next page: offset=50."``.
+    """
+    if not isinstance(total, int):
+        return f"{plural(shown, noun, nouns)}, newest first."
+    span = f"{nouns.capitalize()} {offset + 1}-{offset + shown} of {total}, newest first."
+    return span + (f" Next page: offset={offset + shown}." if offset + shown < total else "")
+
+
+def render_rows_page(data: Any, offset: int) -> str:
+    """One page of a dataset monitor's rows as a table (``GET /monitors/{id}/rows``).
+
+    The API gives each row as ``{"row": {column: value}, "run_id", "created_at"}``; the table shows the row's own
+    columns and the run it came from.
+
+    Args:
+        data (Any): The API answer: ``rows``, ``total``, ``offset``.
+        offset (int): Rows skipped before this page.
+
+    Returns:
+        str: The page.
+    """
+    items_ = (data or {}).get("rows") or []
+    total = (data or {}).get("total")
+    if not items_:
+        if offset and isinstance(total, int) and total:
+            return f"No rows past offset {offset}; the monitor has {total}."
+        return "This dataset monitor has no rows yet."
+    rows = [{**(r.get("row") or {}), "run_id": r.get("run_id")} for r in items_]
+    hidden = ("rank", "origin", "related_company", "run_id")
+    cols = list(dict.fromkeys(c for r in rows for c in r if c not in hidden)) + ["run_id"]
+    head = feed_head(len(rows), total, offset, "row", "rows")
+    return f"{head} Includes the source run's rows; run_id is the run each row came from.\n{table(cols, rows, 140)}"
+
+
+def render_stories_page(data: Any, offset: int, days: int | None) -> str:
+    """One page of a company monitor's story feed (``GET /monitors/{id}/stories``).
+
+    Args:
+        data (Any): The API answer: ``stories``, ``total``, ``offset``.
+        offset (int): Stories skipped before this page.
+        days (int | None): The window asked for; None for the whole feed.
+
+    Returns:
+        str: The page.
+    """
+    ss = (data or {}).get("stories") or []
+    total = (data or {}).get("total")
+    if not ss:
+        if offset and isinstance(total, int) and total:
+            return f"No stories past offset {offset}; the feed has {total}."
+        return f"No stories in the last {days} days." if days else "No stories in this monitor's feed yet."
+    return feed_head(len(ss), total, offset, "story", "stories") + "\n" + "\n".join(story_line(s) for s in ss)
+
+
 ScheduleArg = Annotated[Schedule | None, JsonText]
 Companies500 = items(CompanyItem, max_length=500)
 
@@ -170,7 +236,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         ),
         toolset="monitors",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_monitor(
         call: Call,
@@ -223,41 +289,40 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         description=(
             "What a monitor delivered: the new (or grown) rows or stories of its latest run, or of a given run_id, each "
             "marked new or update. "
-            "For a company monitor, feed=true instead returns the full story feed of its companies over the last `days`. Free."
+            "feed=true instead pages through everything the monitor has: a company monitor's story feed (from where it "
+            "starts; `days` narrows it), a dataset monitor's rows. Free."
         ),
         toolset="monitors",
         api="agent",
-        annotations={"readOnlyHint": True, "idempotentHint": True},
+        annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True},
     )
     async def get_monitor_updates(
         call: Call,
         monitor_id: Annotated[str, Field(description="The monitor.")],
         run_id: Annotated[str | None, Field(description="A specific monitor run (default: the latest).")] = None,
-        feed: Annotated[bool, Field(description="Company monitors: every story of the last `days` instead of one run's delivery.")] = False,
-        days: Annotated[int, Field(ge=1, le=365, description="With feed=true: days of stories (default 7).")] = 7,
+        feed: Annotated[bool, Field(description="Every story or row the monitor has, newest first, instead of one run's delivery.")] = False,
+        days: Annotated[
+            Annotated[int, Field(ge=1)] | None,
+            Field(description="With feed=true on a company monitor: only stories of the last `days` (default: the whole feed)."),
+        ] = None,
+        offset: Annotated[int, Field(ge=0, description="With feed=true: stories or rows to skip, for the next page.")] = 0,
         limit: Annotated[int, Field(ge=1, le=200, description="Rows or stories to show (default 25).")] = 25,
         format: Literal["text", "json"] = "text",
     ) -> str:
-        """Deliveries of a monitor run, or a company monitor's feed."""
+        """Deliveries of a monitor run, or one page of a monitor's feed (a company monitor's stories, a dataset monitor's rows)."""
         mid = quote(monitor_id, safe="")
         if feed:
             m = await call.client.get("agent", f"/monitors/{mid}")
             if m.get("kind") == "dataset":
-                data = await call.client.get("agent", f"/monitors/{mid}/rows", {"limit": limit})
+                data = await call.client.get("agent", f"/monitors/{mid}/rows", {"limit": limit, "offset": offset})
                 if format == "json":
                     return to_json(data)
-                rows = (data or {}).get("rows") or []
-                if not rows:
-                    return "This dataset monitor has no rows yet."
-                cols = [c for c in rows[0] if c not in ("rank", "origin", "related_company")]
-                return f"{plural(len(rows), 'row')} delivered so far (newest first), including the source run's rows:\n{table(cols, rows, 140)}"
-            data = await call.client.get("agent", f"/monitors/{mid}/stories", {"days": days, "limit": limit})
+                return render_rows_page(data, offset)
+            params = drop_none({"days": days, "limit": limit, "offset": offset})
+            data = await call.client.get("agent", f"/monitors/{mid}/stories", params)
             if format == "json":
                 return to_json(data)
-            ss = (data or {}).get("stories") or []
-            if not ss:
-                return f"No stories in the last {days} days."
-            return f"{plural(len(ss), 'story', 'stories')}, newest first:\n" + "\n".join(story_line(s) for s in ss)
+            return render_stories_page(data, offset, days)
         if not run_id:
             runs = await call.client.get("agent", f"/monitors/{mid}/runs", {"limit": 10})
             listed = (runs or {}).get("runs") or []
