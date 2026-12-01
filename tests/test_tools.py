@@ -239,10 +239,45 @@ async def test_renders_company_monitor_stories(setup):
 
 
 async def test_dataset_monitor_feed_reads_rows(setup):
-    h = setup(lambda c: {"json": {"rows": [{"change": "new", "company": "A", "source_url": "u"}]}} if "/rows" in c.url else {"json": {"kind": "dataset"}})
+    page = {
+        "rows": [
+            {"row": {"change": "new", "company": "A", "source_url": "u"}, "run_id": "r1", "created_at": "2026-11-30T10:00:00Z"},
+            {"row": {"change": "update", "company": "B", "source_url": "v"}, "run_id": "r0", "created_at": "2026-11-29T10:00:00Z"},
+        ],
+        "total": 312,
+        "offset": 25,
+    }
+    h = setup(lambda c: {"json": page} if "/rows" in c.url else {"json": {"kind": "dataset"}})
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "feed": True, "offset": 25})
+    call = next(c for c in h.calls if "/monitors/x/rows" in c.url)
+    assert call.params["offset"] == "25" and call.params["limit"] == "25"
+    assert "| change | company | source_url | run_id |" in text
+    assert "| new | A | u | r1 |" in text
+    assert "Rows 26-27 of 312" in text and "Next page: offset=27" in text
+
+
+async def test_dataset_monitor_feed_last_page_has_no_next(setup):
+    page = {"rows": [{"row": {"company": "A"}, "run_id": "r1", "created_at": "t"}], "total": 1, "offset": 0}
+    h = setup(lambda c: {"json": page} if "/rows" in c.url else {"json": {"kind": "dataset"}})
     text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "feed": True})
-    assert any("/monitors/x/rows" in c.url for c in h.calls)
-    assert "| change | company | source_url |" in text
+    assert "Rows 1-1 of 1, newest first." in text and "Next page" not in text
+
+
+async def test_company_monitor_feed_reads_whole_feed_by_default(setup):
+    story = {"story_id": "s1", "domain": "a.com", "headline": "A raises", "summary": "s", "lead": {"url": "https://a"}, "run_id": "r1"}
+    h = setup(lambda c: {"json": {"stories": [story], "total": 2558, "offset": 0}} if "/stories" in c.url else {"json": {"kind": "companies"}})
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "feed": True, "limit": 1})
+    call = next(c for c in h.calls if "/monitors/x/stories" in c.url)
+    assert "days" not in call.params and call.params["offset"] == "0"
+    assert "Stories 1-1 of 2558" in text and "Next page: offset=1" in text and "A raises" in text
+
+
+async def test_company_monitor_feed_days_narrows(setup):
+    h = setup(lambda c: {"json": {"stories": [], "total": 0, "offset": 0}} if "/stories" in c.url else {"json": {"kind": "companies"}})
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "feed": True, "days": 7})
+    call = next(c for c in h.calls if "/monitors/x/stories" in c.url)
+    assert call.params["days"] == "7"
+    assert text == "No stories in the last 7 days."
 
 
 # ---------------------------------------------------------------- errors and retries
