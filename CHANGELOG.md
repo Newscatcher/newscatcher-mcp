@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Needs Agent API 1.24.0.
+## [0.5.0] - 2026-12-01
+
+Needs Agent API 1.24.0 (deploy 1.24.2 or later: 1.24.1 does not start).
 
 ### Added
 - `GET /.well-known/openai-apps-challenge` serves the domain-verification token for publishing the server as an
