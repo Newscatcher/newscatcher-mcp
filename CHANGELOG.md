@@ -7,6 +7,11 @@ Needs Agent API 1.24.0.
 ### Added
 - `GET /.well-known/openai-apps-challenge` serves the domain-verification token for publishing the server as an
   OpenAI app, as plain text, from `OPENAI_APPS_CHALLENGE_TOKEN`. Without the variable the path stays a 404.
+- `.github/workflows/docs.yml`: after every push to `main`, asks the public docs repository
+  (`Newscatcher/docs`) to update the MCP server's pages, with a `repository_dispatch`
+  (`mcp-main-push`, the commits before and after the push). The docs repository opens a docs PR
+  for review. Needs the repository secret `DOCS_DISPATCH_TOKEN`; without it the job skips with a
+  notice.
 
 ### Changed
 - `get_monitor_updates(feed=true)` pages through everything a monitor has: it takes `offset` and says which items of
