@@ -2,15 +2,27 @@
 
 ## [Unreleased]
 
+Needs Agent API 1.24.0.
+
 ### Added
 - `GET /.well-known/openai-apps-challenge` serves the domain-verification token for publishing the server as an
   OpenAI app, as plain text, from `OPENAI_APPS_CHALLENGE_TOKEN`. Without the variable the path stays a 404.
 
 ### Changed
+- `get_monitor_updates(feed=true)` pages through everything a monitor has: it takes `offset` and says which items of
+  the feed's `total` it shows and the offset of the next page. A company monitor's story feed is the whole feed by
+  default (from where the monitor starts); `days` is optional and only narrows it (it was always sent, default 7).
+- `agent-api-integration` skill: the feed endpoints page with `limit` and `offset` through `total`, and each story
+  or row has its `run_id`.
 - Every tool sends `readOnlyHint`, `destructiveHint` and `openWorldHint` explicitly: the read-only tools now say
   `destructiveHint: false`, as OpenAI app publishing requires.
 - `resend_results` is marked `destructiveHint: true`, since a webhook delivery cannot be undone; clients may ask for
   confirmation before calling it.
+
+### Fixed
+- `get_monitor_updates(feed=true)` on a dataset monitor showed the API's row wrapper (`row`, `run_id`,
+  `created_at`) as its columns, with each row squeezed into one cell. It now shows the row's own columns plus
+  `run_id`, and counts the monitor's `total` rows instead of the rows on the page.
 
 ## [0.4.0] - 2026-11-25
 
