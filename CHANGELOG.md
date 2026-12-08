@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
+### Fixed
+- Cost wording no longer says empty runs are free. A run whose searches worked but found nothing is charged, and so is
+  a monitor run with nothing new; only failed runs are free (`start_research` dry run, `create_monitor`,
+  `get_account`, the research guide and the `newscatcher` skill).
+- Cancelled runs are no longer promised free without condition: `cancel_research`, `get_research`, the research guide
+  and the README now say a run cancelled before it delivers anything is not charged.
+
 ## [0.5.0] - 2026-12-01
 
 Needs Agent API 1.24.0 (deploy 1.24.2 or later: 1.24.1 does not start).

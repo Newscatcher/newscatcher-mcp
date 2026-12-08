@@ -185,15 +185,17 @@ def estimate(kind: str, mode: str, rows: int | None, companies: int, keep_update
             out.append(
                 f"Cost at list price: {credits(PRICES['run'][mode])} including the first 50 rows, "
                 f"{credits(PRICES['extra50'][mode])} per further 50 delivered, so at most {credits(events_max(mode, rows))}. "
-                "Empty or failed runs are free."
+                "Failed runs are free; a run that finds nothing is still charged."
             )
         else:
-            out.append(f"Cost at list price: {credits(PRICES['run'][mode])}. Empty or failed runs are free.")
+            out.append(
+                f"Cost at list price: {credits(PRICES['run'][mode])}. Failed runs are free; a run that finds nothing is still charged."
+            )
         if keep_updated:
             every = keep_updated.every if isinstance(keep_updated, Schedule) else ("day" if mode == "fast" else "week")
             per_run = PRICES["run"][mode] if every == "week" else round(PRICES["run"][mode] / 2)
             label = "weekly" if every == "week" else "hourly" if every == "hours" else "daily"
-            out.append(f"Keep updated: a {label} monitor, {credits(per_run)} per run that finds new rows; runs with nothing new are free.")
+            out.append(f"Keep updated: a {label} monitor, {credits(per_run)} per run, even a run with nothing new.")
     else:
         out.append(
             f"Cost at list price: {credits(PRICES['per_company'])} per company, {credits(PRICES['per_company'] * companies)} "
@@ -675,8 +677,8 @@ def register_research_tools(mcp: FastMCP, config: Config) -> None:
         name="cancel_research",
         title="Cancel a research run",
         description=(
-            "Stop a queued or running research run (or batch). A cancelled run is not charged. Use when the user asks to "
-            "stop, or a run was started by mistake."
+            "Stop a queued or running research run (or batch). A run cancelled before it delivers anything is not "
+            "charged. Use when the user asks to stop, or a run was started by mistake."
         ),
         toolset="research",
         api="agent",
@@ -930,7 +932,7 @@ def render_run(d: dict[str, Any], offset: int, limit: int) -> str:
         )
         return "\n".join(lines)
     if status == "cancelled":
-        lines.append("The run was cancelled (not charged).")
+        lines.append("The run was cancelled (not charged if it had delivered nothing yet).")
         return "\n".join(lines)
     if status == "failed":
         lines.append(
