@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+- `search_news` follows the News API's `/search` 1.4.0:
+  - `window` says to stay empty when the query names its dates in words ("this week", "yesterday", "since March"):
+    the search reads them, and an explicit window overrides them. The server instructions say the same.
+  - `effort=high` is described as about 20 s and returning only the stories that match, so it can return fewer than
+    `limit`. A short high-effort answer says so (not an error); an empty one suggests `effort=medium`.
+  - The result header shows the dates searched (`from → to (7d)`) instead of "last 7d": a window read from the query
+    can end before now.
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed

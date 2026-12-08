@@ -26,7 +26,7 @@ from src.tools.research import register_research_tools
 INSTRUCTIONS = """NewsCatcher: news search across every language plus a research agent that builds verified datasets from the news.
 
 Pick the tool by the question:
-- What happened / latest news / coverage of a company, person or topic (last 30 days): search_news. Start with effort=medium; low is faster and cheaper, high is best for hard questions (~25 s).
+- What happened / latest news / coverage of a company, person or topic (last 30 days): search_news. Start with effort=medium; low is faster and cheaper, high is best for hard questions (~20 s, returns only matching stories). Leave window empty when the request names dates in words ("this week"): the search reads them.
 - How many articles, every article, exact keyword or boolean matching, or news older than 30 days (up to 12 months): list_articles (count_only=true for just the number).
 - Trends, spikes, share of voice over time: count_articles.
 - How big one story is, who covered it first: get_story with a story id from search_news.
