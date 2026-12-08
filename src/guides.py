@@ -68,10 +68,10 @@ Company runs have one quality.
 - Set up a monitor when the user wants results regularly ("every week", "keep me posted"); don't push one on a one-off request.
 - `keep_updated=true` on start_research makes a monitor when the run succeeds.
 - create_monitor(from_run_id) does the same for a finished run; create_monitor(companies | company_list_id, query) watches companies.
-- get_monitor_updates shows what each run delivered (new or update). Empty runs are free.
+- get_monitor_updates shows what each run delivered (new or update). A monitor run is charged even when it finds nothing new.
 
 ## Costs
-Research runs and monitors are billed in credits from the same balance as searches when they finish; failed and cancelled runs are free. See your plan's prices in the NewsCatcher docs (newscatcherapi.com/docs).""",
+Research runs and monitors are billed in credits from the same balance as searches when they finish; failed runs, and runs cancelled before they deliver anything, are free; runs that find nothing are still charged. See your plan's prices in the NewsCatcher docs (newscatcherapi.com/docs).""",
     },
 }
 

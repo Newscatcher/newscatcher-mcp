@@ -165,7 +165,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "(2) companies or company_list_id: new stories about those companies, optionally only those matching query "
             '(e.g. "funding, M&A, executive changes"); '
             "the default schedule is daily 09:00 UTC. Read deliveries with get_monitor_updates. Monitors are billed per run "
-            "or per company (see the pricing docs); empty runs are free."
+            "or per company update (see the pricing docs), even when a run finds nothing new; failed runs are free."
         ),
         toolset="monitors",
         api="agent",

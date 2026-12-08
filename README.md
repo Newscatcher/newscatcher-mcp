@@ -95,7 +95,7 @@ end-to-end eval (37 of the 39 critical-skill test prompts at 4+ of 5 with Claude
 | news | `get_account` | Plan, balance, limits | free |
 | research | `start_research` | Research agent run: events dataset or company news; `dry_run` estimates cost free; `continue_run_id` adds rows to a finished events run | per run (a continuation: only the extra rows) |
 | research | `get_research` | Wait for a run and show its table; list runs | free |
-| research | `cancel_research` | Stop a run (not charged) | free |
+| research | `cancel_research` | Stop a run (not charged if it has delivered nothing yet) | free |
 | research | `resend_results` | Send a run's or monitor run's results to its webhooks again | free |
 | lists | `save_company_list` / `get_company_list` / `edit_company_list` | Reusable company lists | free |
 | monitors | `create_monitor` / `get_monitor` / `get_monitor_updates` / `update_monitor` | Scheduled updates, only what is new | per run / per company |
