@@ -42,7 +42,7 @@ one-line summaries, sources, dates and links.
 | count_articles | 5 per bucket per query (max 60 calls) |
 | get_story | 1 |
 | get_account, get_research, get_company_list, get_monitor, get_monitor_updates | free |
-| start_research, monitors | billed per run (fast < standard < max; company runs per company); failed and empty runs are free |
+| start_research, monitors | billed per run (fast < standard < max; company runs per company); failed runs are free; runs that find nothing are still charged |
 
 Confirm with the user before standard/max runs, runs over 20 companies, hourly monitors or more than 30 count calls.
 

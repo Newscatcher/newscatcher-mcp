@@ -590,7 +590,7 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             f"Daily limit: {s.get('daily_requests_used')}/{s.get('daily_request_limit')}"
             if s.get("daily_request_limit")
             else "No daily request limit.",
-            "Research agent runs and monitors are billed from the same balance when they finish (failed or empty runs are free).",
+            "Research agent runs and monitors are billed from the same balance when they finish (failed runs are free; runs that find nothing are still charged).",
         ]
         return "\n".join(x for x in lines if x)
 
