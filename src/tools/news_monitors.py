@@ -421,8 +421,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         more = f" (latest {len(rs)} of {total})" if total > len(rs) else ""
         return (
             f"{render_news_monitor(m)}\nCost: {cost_text(m)}.\n"
-            + ("" if m.get("initialized", True) else "Its query changed: the next check only marks what exists as seen and keeps nothing"
-               + (" (still billed).\n" if m.get("endpoint") != "articles" else ".\n"))
+            + ("" if m.get("initialized", True) else "Its next check only marks what exists as seen, keeps nothing and is free.\n")
             + f"{recent}{more}\nRead what it kept with get_news_monitor_results."
         )
 
@@ -531,8 +530,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             raise UserError("Nothing to change: give an action or fields to edit.")
         m = await call.client.patch("news", f"/monitors/{mid}", body)
         note = (
-            "\nNew words start it over: the next check keeps nothing and only marks what exists as seen"
-            + (f"; it is still billed ({cost_text(m)})." if m.get("endpoint") != "articles" else ".")
+            "\nNew words start it over: the results kept so far are deleted, and the next check keeps nothing, sends nothing and is free."
             if query is not None
             else ""
         )

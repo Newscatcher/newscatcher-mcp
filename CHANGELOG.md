@@ -12,8 +12,8 @@ Needs News API 1.5.0 (the `/monitors` endpoints).
   the new results (the last 100), which `get_news_monitor_results` reads. Webhooks are optional. `update_news_monitor`
   pauses, resumes, checks now, edits (name, words, schedule, effort, webhooks) or deletes. Creating, checking now,
   pausing and resuming are never retried after a failure, because a retry could be billed twice.
-- Costs as the API bills them: a search monitor pays for every check, also one that finds nothing new and the silent
-  check after its words change; an article monitor pays 5 credits per started block of up to 100 new articles, and a
+- Costs as the API bills them: a search monitor pays for every check, also one that finds nothing new (but not the silent
+  check after its words change, which the API now makes free); an article monitor pays 5 credits per started block of up to 100 new articles, and a
   check with nothing new is free.
 - `get_news_monitor(search=…)` reads every page of monitors before filtering by name or words.
 

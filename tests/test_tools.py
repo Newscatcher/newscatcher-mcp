@@ -918,10 +918,10 @@ async def test_get_news_monitor_search_reads_every_page(setup):
     assert "hit" in text and len(h.calls) == 2
 
 
-async def test_update_news_monitor_says_the_silent_check_is_billed(setup):
+async def test_update_news_monitor_says_the_silent_check_is_free(setup):
     h = setup(lambda c: {"json": NEWS_MONITOR})
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "query": "AMD chips"})
-    assert "still billed (1 credit a check" in text
+    assert "is free" in text and "deleted" in text
 
 
 async def test_get_news_monitor_shows_checks_and_paused_reason(setup):
