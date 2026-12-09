@@ -50,6 +50,26 @@ def test_render_search_story_ids_newsrooms_translations():
     assert "2026-10-29 10:47 UTC" in t
 
 
+def test_render_search_shows_the_dates_searched_not_last_n():
+    # A window read from the query ("yesterday") ends before now: the header gives its dates, not "last 1d".
+    t = render_search(
+        {"effort": "medium", "count": 0, "results": [],
+         "window": {"search_window": "1d", "hours": 24, "from": "2026-12-07T00:00:00Z", "to": "2026-12-08T00:00:00Z"}},
+        "Nvidia yesterday",
+    )
+    assert "2026-12-07 00:00 UTC → 2026-12-08 00:00 UTC (1d)" in t
+    assert "last 1d" not in t
+
+
+def test_render_search_explains_a_short_high_effort_answer():
+    one = {"title": "A", "source": {"name": "S"}, "url": "https://x"}
+    d = {"effort": "high", "count": 1, "results": [one], "window": {"search_window": "7d"}}
+    assert "1 of the 10 asked for, not an error" in render_search(d, "q", 10)
+    assert "not an error" not in render_search({**d, "effort": "medium"}, "q", 10)
+    empty = render_search({**d, "count": 0, "results": []}, "q", 10)
+    assert "Try effort=medium" in empty
+
+
 def test_render_running_and_finished_runs():
     running = render_run({"run_id": "r", "kind": "events", "mode": "fast", "status": "running",
                           "phases": [{"label": "Planning", "status": "done", "seconds": 40}, {"label": "Searching", "status": "active"}]}, 0, 25)
