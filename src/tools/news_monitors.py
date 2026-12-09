@@ -468,9 +468,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Update a news monitor",
         description=(
             "Change a news monitor: pause it, resume it (runs one billed check right away), check now (an extra billed "
-            "check every time it is called, so do not repeat it; the timing of later checks may shift), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
-            "and webhook links go with it). New words start it over: the next check (billed for a search monitor) keeps nothing and only marks what "
-            "exists as seen. webhook_ids replaces the set; an empty list detaches all."
+            "check every time it is called, so do not repeat it; the schedule stays as it was), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
+            "and webhook links go with it). New words start it over: the results kept so far are deleted, and the next check "
+            "keeps nothing, sends nothing and is free. webhook_ids replaces the set; an empty list detaches all."
         ),
         toolset="monitors",
         api="news",
