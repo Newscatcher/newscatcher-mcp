@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-09
+
 ### Changed
 - `search_news` follows the News API's `/search` 1.4.0:
   - `window` says to stay empty when the query names its dates in words ("this week", "yesterday", "since March"):
