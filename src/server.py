@@ -21,6 +21,7 @@ from src.tools.common import text_result
 from src.tools.lists import register_list_tools
 from src.tools.monitors import register_monitor_tools
 from src.tools.news import register_news_tools
+from src.tools.news_monitors import register_news_monitor_tools
 from src.tools.research import register_research_tools
 
 INSTRUCTIONS = """NewsCatcher: news search across every language plus a research agent that builds verified datasets from the news.
@@ -33,6 +34,7 @@ Pick the tool by the question:
 - A table of events with sources (deals, layoffs, funding rounds, recalls, lawsuits…): start_research with a query, then get_research to wait for it. Fast takes minutes; standard/max are deeper and slower. More rows for a run that found every row it asked for: start_research(continue_run_id=…).
 - Recent news about specific companies (a watchlist, portfolio, accounts, competitors): start_research with companies or a company_list_id.
 - Keep any of these updated on a schedule: start_research(keep_updated=true) or create_monitor; read results with get_monitor_updates.
+- Watch a news query (search_news or list_articles) and keep only what is new: create_news_monitor; read what it kept with get_news_monitor_results; manage it with get_news_monitor and update_news_monitor.
 - Reusable sets of companies: save_company_list, get_company_list, edit_company_list. Find a monitor or list by name, topic or company: search= on get_monitor or get_company_list.
 - Send results to the user's webhooks: webhook_ids on start_research or create_monitor (ids from the NewsCatcher Platform's Webhooks page; ask, never invent); resend_results sends them again.
 - Credits, limits, plan: get_account.
@@ -149,6 +151,7 @@ def build_server(config: Config) -> FastMCP:
     register_research_tools(mcp, config)
     register_list_tools(mcp, config)
     register_monitor_tools(mcp, config)
+    register_news_monitor_tools(mcp, config)
     register_guides(mcp)
     if config.oauth is not None:
         register_oauth_routes(mcp, config.oauth)

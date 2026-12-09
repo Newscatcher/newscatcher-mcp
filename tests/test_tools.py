@@ -27,6 +27,7 @@ TOOLS = [
     "start_research", "get_research", "cancel_research", "resend_results",
     "save_company_list", "get_company_list", "edit_company_list",
     "create_monitor", "get_monitor", "get_monitor_updates", "update_monitor",
+    "create_news_monitor", "get_news_monitor", "get_news_monitor_results", "update_news_monitor",
 ]
 
 
@@ -38,7 +39,7 @@ async def list_tools(mcp):
 # ---------------------------------------------------------------- tool surface
 
 
-async def test_registers_the_16_hosted_tools():
+async def test_registers_the_20_hosted_tools():
     tools = await list_tools(build_server(load_config()))
     assert [t.name for t in tools] == TOOLS
 
@@ -856,3 +857,129 @@ async def test_each_attempt_is_capped_by_the_time_left(respx_mock):
         with pytest.raises(ApiError):
             await client.get("news", "/subscription")
     assert seen[0]["read"] == MIN_ATTEMPT_S
+
+
+# ---------------------------------------------------------------- news monitors
+
+NEWS_MONITOR = {
+    "id": "nm1", "name": "Nvidia chips", "endpoint": "search", "effort": "low", "params": {"q": "Nvidia chips", "limit": 20},
+    "interval_seconds": 3600, "webhook_ids": [], "status": "active", "paused_reason": None, "initialized": True,
+    "next_run_at": "2026-12-09T10:00:00Z",
+}
+
+
+async def test_create_news_monitor_sends_the_saved_query(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
+    text, err = await h.call("create_news_monitor", {"query": "Nvidia chips", "every_minutes": 60, "languages": ["en"]})
+    assert not err
+    call = h.calls[0]
+    assert call.method == "POST" and call.url.endswith("/news-api/monitors")
+    assert call.body["endpoint"] == "search" and call.body["effort"] == "low" and call.body["interval_seconds"] == 3600
+    assert call.body["params"] == {"q": "Nvidia chips", "limit": 20, "collapse": "diverse", "languages": ["en"]}
+    assert call.body["webhook_ids"] == []
+    assert "1 credit a check, about 24 credits a day, even when nothing is new" in text and "first check running now" in text and "get_news_monitor_results" in text
+
+
+async def test_create_articles_monitor_has_no_effort_and_no_search_only_params(setup):
+    h = setup(lambda c: {"status": 201, "json": {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}}})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles"})
+    body = h.calls[0].body
+    assert "effort" not in body and body["params"] == {"q": "recall"}
+    assert "5 credits per 100 new articles" in text
+
+
+async def test_create_news_monitor_is_not_retried_after_a_server_error(setup):
+    h = setup(lambda c: {"status": 502, "json": {"message": "bad gateway"}})
+    _, err = await h.call("create_news_monitor", {"query": "x"})
+    assert err and len(h.calls) == 1
+
+
+async def test_create_news_monitor_refuses_more_than_five_webhooks(setup):
+    h = setup()
+    text, err = await h.call("create_news_monitor", {"query": "x", "webhook_ids": list("abcdef")})
+    assert err and "at most 5" in text and not h.calls
+
+
+async def test_get_news_monitor_lists_and_filters(setup):
+    h = setup(lambda c: {"json": {"total": 2, "count": 2, "results": [NEWS_MONITOR, {**NEWS_MONITOR, "id": "nm2", "name": "Bank rates", "params": {"q": "rates"}}]}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "nm1" in text and "nm2" in text and "no webhook (results are kept)" in text
+    text, _ = await h.call("get_news_monitor", {"search": "bank"})
+    assert "nm2" in text and "nm1" not in text
+
+
+async def test_get_news_monitor_shows_checks_and_paused_reason(setup):
+    paused = {**NEWS_MONITOR, "status": "paused", "paused_reason": "out_of_credits"}
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [{"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "found": 50, "new": 4, "delivered": 4, "credits": 1, "error": None}]}} if c.url.split("?")[0].endswith("/runs") else {"json": paused})
+    text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
+    assert "out of credits" in text and "found 50, new 4" in text
+
+
+async def test_get_news_monitor_results_groups_by_check(setup):
+    item = {"id": "a", "title": "Tesla recalls cars", "url": "https://example.com/a", "source": {"name": "Example"}, "published_at": "2026-12-09T08:00:00Z"}
+    h = setup(lambda c: {"json": {"total": 1, "items_total": 1, "count": 1, "checks": [{"run_id": "r1", "delivered_at": "2026-12-09T09:00:03Z", "count": 1, "items": [item]}]}})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "1 result kept" in text and "Check r1" in text and "Tesla recalls cars" in text and "https://example.com/a" in text
+
+
+async def test_get_news_monitor_results_empty(setup):
+    h = setup(lambda c: {"json": {"total": 0, "items_total": 0, "count": 0, "checks": []}})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Nothing kept yet" in text
+
+
+async def test_update_news_monitor_actions(setup):
+    h = setup(lambda c: {"status": 202 if c.url.endswith("/run") else 200, "json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})
+    assert h.calls[-1].method == "POST" and h.calls[-1].url.endswith("/monitors/nm1/run") and "1 credit a check" in text
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "pause"})
+    assert h.calls[-1].url.endswith("/monitors/nm1/pause")
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert h.calls[-1].url.endswith("/monitors/nm1/resume")
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "delete"})
+    assert h.calls[-1].method == "DELETE"
+
+
+async def test_update_news_monitor_edit_keeps_the_other_params_and_says_it_starts_over(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "query": "AMD chips", "every_minutes": 120, "clear_webhooks": True})
+    patch = h.calls[-1]
+    assert patch.method == "PATCH" and patch.body["params"] == {"q": "AMD chips", "limit": 20}
+    assert patch.body["interval_seconds"] == 7200 and patch.body["webhook_ids"] == []
+    assert "start it over" in text
+
+
+async def test_update_news_monitor_needs_something_to_change(setup):
+    h = setup()
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1"})
+    assert err and "Nothing to change" in text and not h.calls
+
+
+async def test_create_articles_monitor_rejects_effort(setup):
+    h = setup()
+    text, err = await h.call("create_news_monitor", {"query": "merger", "endpoint": "articles", "effort": "high"})
+    assert err and "effort only applies to search monitors" in text and not h.calls
+
+
+async def test_news_monitor_results_server_error_says_results_are_unavailable(setup):
+    h = setup(lambda c: {"status": 500, "json": {"message": "boom"}})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert err and "could not be read right now" in text and "get_news_monitor" in text
+
+
+async def test_news_monitor_results_not_found_keeps_the_api_error(setup):
+    h = setup(lambda c: {"status": 404, "json": {"message": "Unknown monitor."}})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nope"})
+    assert err and "404" in text
+
+
+async def test_run_now_on_a_paused_monitor_says_to_resume_it(setup):
+    h = setup(lambda c: {"status": 409, "json": {"message": "The monitor is paused: resume it first"}})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})
+    assert err and "paused" in text and "Resume it first" in text and "still going" not in text
+
+
+async def test_resume_says_it_runs_and_bills_a_check(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert "runs one check right away" in text and "check running now" in text

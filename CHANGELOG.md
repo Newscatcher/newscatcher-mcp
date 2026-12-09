@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+Needs News API 1.5.0 (the `/monitors` endpoints).
+
+### Added
+- News monitors: `create_news_monitor`, `get_news_monitor`, `get_news_monitor_results` and `update_news_monitor`. A news
+  monitor saves a `search_news` or `list_articles` query, runs it on a schedule (10 minutes to 15 days) and keeps only
+  the new results (the last 100), which `get_news_monitor_results` reads. Webhooks are optional. `update_news_monitor`
+  pauses, resumes, checks now, edits (name, words, schedule, effort, webhooks) or deletes. Creating, checking now,
+  pausing and resuming are never retried after a failure, because a retry could be billed twice.
+- Costs as the API bills them: a search monitor pays for every check, also one that finds nothing new and the silent
+  check after its words change; an article monitor pays 5 credits per started block of up to 100 new articles, and a
+  check with nothing new is free.
+- `get_news_monitor(search=…)` reads every page of monitors before filtering by name or words.
+
 ## [0.5.2] - 2026-12-09
 
 ### Changed

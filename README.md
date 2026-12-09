@@ -99,6 +99,7 @@ end-to-end eval (37 of the 39 critical-skill test prompts at 4+ of 5 with Claude
 | research | `resend_results` | Send a run's or monitor run's results to its webhooks again | free |
 | lists | `save_company_list` / `get_company_list` / `edit_company_list` | Reusable company lists | free |
 | monitors | `create_monitor` / `get_monitor` / `get_monitor_updates` / `update_monitor` | Scheduled updates, only what is new | per run / per company |
+| monitors | `create_news_monitor` / `get_news_monitor` / `get_news_monitor_results` / `update_news_monitor` | A saved news query on a schedule; keeps only what is new (the last 100) | per check (1, 5 or 10 credits for search; 5 per 100 new articles) |
 
 Also: two guide resources (`newscatcher://guides/query-syntax`, `newscatcher://guides/research-agent`) and three
 prompts (`news_briefing`, `company_watch`, `event_dataset`).
