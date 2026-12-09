@@ -28,9 +28,10 @@ from src.tools.params import (
 )
 from src.lenient import TokenList
 
-# Credits one run of a search monitor costs, by effort. An articles monitor pays 5 per 100 new articles.
+# Credits one run of a search monitor costs, by effort. An articles monitor pays 5 per started block of up to 100 new
+# articles (one page of the plan's largest size, at most 100; the last, partial page is charged as a whole one).
 RUN_CREDITS = {"low": 1, "medium": 5, "high": 10}
-# The API's shortest and longest interval, in seconds (10 minutes to 15 days).
+# The API's shortest and longest interval, in minutes (10 minutes to 15 days).
 MIN_EVERY_MINUTES = 10
 MAX_EVERY_MINUTES = 21_600
 DEFAULT_EVERY_MINUTES = 1440
@@ -93,7 +94,7 @@ def cost_text(m: dict[str, Any]) -> str:
         str: The sentence.
     """
     if m.get("endpoint") == "articles":
-        return "5 credits per 100 new articles; a check that finds nothing new is free"
+        return "5 credits per started block of up to 100 new articles (so 1 new article costs 5); a check that finds nothing new is free"
     credits = RUN_CREDITS.get(str(m.get("effort") or "medium"), 5)
     seconds = m.get("interval_seconds")
     per_day = f", about {plural(round(86400 / seconds * credits), 'credit')} a day" if isinstance(seconds, int) and 0 < seconds < 86400 else ""
@@ -235,6 +236,31 @@ def monitor_params(
     )
 
 
+SEARCH_PAGE = 200  # the API's largest page of monitors
+SEARCH_MAX_PAGES = 10  # name search reads at most this many pages (2,000 monitors)
+
+
+async def all_news_monitors(call: Call) -> tuple[list[dict[str, Any]], int | None]:
+    """Every news monitor of the organization, for a name search (the API has none).
+
+    Args:
+        call (Call): The tool call.
+
+    Returns:
+        tuple[list[dict[str, Any]], int | None]: The monitors, and how many were read when the page cap cut the reading
+        short (None when all were read).
+    """
+    out: list[dict[str, Any]] = []
+    for page in range(SEARCH_MAX_PAGES):
+        data = await call.client.get("news", "/monitors", {"limit": SEARCH_PAGE, "offset": page * SEARCH_PAGE})
+        rows = (data or {}).get("results") or []
+        out.extend(rows)
+        total = int((data or {}).get("total") or 0)
+        if len(rows) < SEARCH_PAGE or len(out) >= total:
+            return out, None
+    return out, len(out)
+
+
 def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     """Register the news monitors toolset (part of ``monitors``).
 
@@ -251,7 +277,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         description=(
             "Watch a news query on a schedule and keep only the results that are new each check. It is a saved "
             "search_news query (endpoint=search: ranked stories, effort low/medium/high at 1/5/10 credits a check) or a "
-            "saved list_articles query (endpoint=articles: every matching article, 5 credits per 100 new). "
+            "saved list_articles query (endpoint=articles: every matching article, 5 credits per started block of up to 100 "
+            "new articles). "
             "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days. "
             "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
             "is optional and sends each check's new results to the user's webhooks as plain JSON. For a watchlist of "
@@ -301,7 +328,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         if webhook_ids and len(webhook_ids) > 5:
             raise UserError("A news monitor sends to at most 5 webhooks.")
         if endpoint == "articles" and effort is not None:
-            raise UserError("effort only applies to search monitors: leave it out for endpoint=articles (priced 5 credits per 100 new articles).")
+            raise UserError("effort only applies to search monitors: leave it out for endpoint=articles (priced 5 credits per started block of up to 100 new articles).")
         params = monitor_params(
             query,
             endpoint=endpoint,
@@ -361,18 +388,26 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     ) -> str:
         """Show one news monitor or all of them."""
         if not monitor_id:
+            if search:
+                # The API has no name search: read every page (200 a call), then filter.
+                ms, page_at = await all_news_monitors(call)
+                needle = search.lower()
+                ms = [m for m in ms if needle in f"{m.get('name') or ''} {(m.get('params') or {}).get('q') or ''}".lower()]
+                if format == "json":
+                    return to_json({"total": len(ms), "results": ms})
+                if not ms:
+                    return f'No news monitors match "{search}".'
+                cut = f"\nOnly the first {page_at} monitors were searched." if page_at else ""
+                return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + cut
             data = await call.client.get("news", "/monitors", {"limit": limit, "offset": offset})
             if format == "json":
                 return to_json(data)
             ms = (data or {}).get("results") or []
-            if search:
-                needle = search.lower()
-                ms = [m for m in ms if needle in f"{m.get('name') or ''} {(m.get('params') or {}).get('q') or ''}".lower()]
             if not ms:
-                return f'No news monitors match "{search}" on this page.' if search else "No news monitors yet. Create one with create_news_monitor."
+                return "No news monitors yet. Create one with create_news_monitor."
             total = int((data or {}).get("total") or len(ms))
             more = f"\nShowing {offset + 1}-{offset + len(ms)} of {total}." + (f" Next page: offset={offset + limit}." if offset + limit < total else "")
-            return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + (more if not search else "")
+            return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + more
         mid = quote(monitor_id, safe="")
         m, runs = await asyncio.gather(
             call.client.get("news", f"/monitors/{mid}"),
@@ -386,7 +421,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         more = f" (latest {len(rs)} of {total})" if total > len(rs) else ""
         return (
             f"{render_news_monitor(m)}\nCost: {cost_text(m)}.\n"
-            + ("" if m.get("initialized", True) else "Its query changed: the next check only marks what exists as seen and keeps nothing.\n")
+            + ("" if m.get("initialized", True) else "Its query changed: the next check only marks what exists as seen and keeps nothing"
+               + (" (still billed).\n" if m.get("endpoint") != "articles" else ".\n"))
             + f"{recent}{more}\nRead what it kept with get_news_monitor_results."
         )
 
@@ -433,7 +469,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         description=(
             "Change a news monitor: pause it, resume it (runs one billed check right away), check now (an extra billed "
             "check every time it is called, so do not repeat it; the timing of later checks may shift), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
-            "and webhook links go with it). New words start it over: the next check keeps nothing and only marks what "
+            "and webhook links go with it). New words start it over: the next check (billed for a search monitor) keeps nothing and only marks what "
             "exists as seen. webhook_ids replaces the set; an empty list detaches all."
         ),
         toolset="monitors",
@@ -446,7 +482,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         action: Annotated[
             Literal["edit", "pause", "resume", "run_now", "delete"], Field(description="What to do (default edit).")
         ] = "edit",
-        name: Annotated[str | None, Field(max_length=120)] = None,
+        name: Annotated[str | None, Field(min_length=1, max_length=120, description="New name.")] = None,
         query: Annotated[str | None, Field(min_length=1, max_length=500, description="New words or boolean query.")] = None,
         every_minutes: Annotated[int | None, Field(ge=MIN_EVERY_MINUTES, le=MAX_EVERY_MINUTES, description="New minutes between checks.")] = None,
         effort: Annotated[
@@ -494,5 +530,10 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         if not body:
             raise UserError("Nothing to change: give an action or fields to edit.")
         m = await call.client.patch("news", f"/monitors/{mid}", body)
-        note = "\nNew words start it over: the next check keeps nothing and only marks what exists as seen." if query is not None else ""
+        note = (
+            "\nNew words start it over: the next check keeps nothing and only marks what exists as seen"
+            + (f"; it is still billed ({cost_text(m)})." if m.get("endpoint") != "articles" else ".")
+            if query is not None
+            else ""
+        )
         return f"Updated {render_news_monitor(m)}{note}"

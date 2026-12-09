@@ -30,6 +30,13 @@ The NewsCatcher MCP server (Python, FastMCP 4) for the News API (`/search`, `/ar
   `src/tools/`; raise `UserError` for fixable input, let `ApiError` propagate.
 - Only public dependencies: everything installs from public PyPI (logging is the standard library, `src/log.py`).
 - Docstrings on every function. Update `CHANGELOG.md` with every change.
+- **Every PR bumps the version**, in the same PR, never "later": patch (`0.5.1` → `0.5.2`) for fixes and wording,
+  minor (`0.5.2` → `0.6.0`) for new tools, parameters or toolsets. Change all six together: `pyproject.toml`,
+  `src/__init__.py`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`,
+  `plugin/.cursor-plugin/plugin.json` and `.cursor-plugin/marketplace.json`. Put the changelog entry in a dated
+  `## [x.y.z] - YYYY-MM-DD` section, not under `[Unreleased]`, and say there which API version it needs, if a newer
+  one. `tests/test_version.py` fails when the six disagree, when the top changelog section is not this version, or
+  when `[Unreleased]` has entries. If the branch is behind `dev` and `dev` already has your number, take the next one.
 - **Prices only in credits**, never in currency (a lint fails on `$<digit>` and "dollar").
 - **Skills in `plugin/skills/` are tuned like tool descriptions.** A skill may only name tools and parameters the
   hosted server has (or the known local-only ones); `tests/test_skills.py` enforces it. Renaming a tool or a

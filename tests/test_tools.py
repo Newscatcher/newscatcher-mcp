@@ -885,7 +885,7 @@ async def test_create_articles_monitor_has_no_effort_and_no_search_only_params(s
     text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles"})
     body = h.calls[0].body
     assert "effort" not in body and body["params"] == {"q": "recall"}
-    assert "5 credits per 100 new articles" in text
+    assert "5 credits per started block of up to 100 new articles (so 1 new article costs 5)" in text
 
 
 async def test_create_news_monitor_is_not_retried_after_a_server_error(setup):
@@ -906,6 +906,22 @@ async def test_get_news_monitor_lists_and_filters(setup):
     assert "nm1" in text and "nm2" in text and "no webhook (results are kept)" in text
     text, _ = await h.call("get_news_monitor", {"search": "bank"})
     assert "nm2" in text and "nm1" not in text
+
+
+async def test_get_news_monitor_search_reads_every_page(setup):
+    # 250 monitors over two pages; the only match is on the second page.
+    page1 = [{**NEWS_MONITOR, "id": f"a{i}", "name": f"Other {i}", "params": {"q": "x"}} for i in range(200)]
+    page2 = [{**NEWS_MONITOR, "id": f"b{i}", "name": f"Other {i}", "params": {"q": "x"}} for i in range(49)]
+    page2.append({**NEWS_MONITOR, "id": "hit", "name": "Bank rates", "params": {"q": "rates"}})
+    h = setup(lambda c: {"json": {"total": 250, "count": 200, "results": page1}} if "offset=0" in c.url else {"json": {"total": 250, "count": 50, "results": page2}})
+    text, _ = await h.call("get_news_monitor", {"search": "bank"})
+    assert "hit" in text and len(h.calls) == 2
+
+
+async def test_update_news_monitor_says_the_silent_check_is_billed(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "query": "AMD chips"})
+    assert "still billed (1 credit a check" in text
 
 
 async def test_get_news_monitor_shows_checks_and_paused_reason(setup):
