@@ -11,6 +11,7 @@ from urllib.parse import quote
 from fastmcp import FastMCP
 from pydantic import Field
 
+from src.client import ApiError
 from src.config import Config
 from src.formatting import clip, plural, to_json, when
 from src.tools.common import Call, UserError, register
@@ -21,10 +22,11 @@ from src.tools.params import (
     ExcludeSources,
     Languages,
     Sources,
-    WebhookIds,
     drop_none,
+    items,
     news_filters,
 )
+from src.lenient import TokenList
 
 # Credits one run of a search monitor costs, by effort. An articles monitor pays 5 per 100 new articles.
 RUN_CREDITS = {"low": 1, "medium": 5, "high": 10}
@@ -40,12 +42,23 @@ PAUSED_WHY = {
     "auth": "the key that made it is no longer active",
 }
 
+NewsWebhookIds = Annotated[
+    items(Annotated[str, Field(min_length=1, max_length=64)], max_length=5) | None,  # type: ignore[operator]
+    TokenList,
+    Field(
+        description=(
+            "Send each check's new results to these webhooks (up to 5): their ids (UUIDs) from the NewsCatcher Platform's "
+            "Webhooks page. Ask the user, never invent. Leave out for none: the results are only kept."
+        )
+    ),
+]
+
 EveryMinutes = Annotated[
     int,
     Field(
         ge=MIN_EVERY_MINUTES,
         le=MAX_EVERY_MINUTES,
-        description="Minutes between checks: 10 at the shortest, 21600 (15 days) at the longest. Default 1440 (daily).",
+        description="Whole minutes (not seconds) between checks: 10 at the shortest, 21600 (15 days) at the longest. Default 1440 (daily).",
     ),
 ]
 
@@ -82,14 +95,17 @@ def cost_text(m: dict[str, Any]) -> str:
     if m.get("endpoint") == "articles":
         return "5 credits per 100 new articles; a check that finds nothing new is free"
     credits = RUN_CREDITS.get(str(m.get("effort") or "medium"), 5)
-    return f"{plural(credits, 'credit')} a check, even when nothing is new"
+    seconds = m.get("interval_seconds")
+    per_day = f", about {plural(round(86400 / seconds * credits), 'credit')} a day" if isinstance(seconds, int) and 0 < seconds < 86400 else ""
+    return f"{plural(credits, 'credit')} a check{per_day}, even when nothing is new"
 
 
-def render_news_monitor(m: dict[str, Any]) -> str:
+def render_news_monitor(m: dict[str, Any], *, running: str | None = None) -> str:
     """One monitor in one line.
 
     Args:
         m (dict[str, Any]): Monitor from the API.
+        running (str | None): A check is starting now (e.g. "first check running now"), so no "next check" time is given.
 
     Returns:
         str: The line.
@@ -98,6 +114,8 @@ def render_news_monitor(m: dict[str, Any]) -> str:
     kind = "articles" if m.get("endpoint") == "articles" else f"search ({m.get('effort') or 'medium'} effort)"
     if m.get("status") == "paused":
         state = "paused: " + PAUSED_WHY.get(str(m.get("paused_reason")), "paused")
+    elif running:
+        state = running
     else:
         state = f"next check {when(m.get('next_run_at'))}"
     hooks = len(m.get("webhook_ids") or [])
@@ -235,9 +253,10 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "search_news query (endpoint=search: ranked stories, effort low/medium/high at 1/5/10 credits a check) or a "
             "saved list_articles query (endpoint=articles: every matching article, 5 credits per 100 new). "
             "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days. "
-            "Results are kept (the last 100), read them with get_news_monitor_results; webhook_ids is optional and "
-            "sends each check's new results to the user's webhooks as plain JSON. For companies or datasets use "
-            "create_monitor instead."
+            "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
+            "is optional and sends each check's new results to the user's webhooks as plain JSON. For a watchlist of "
+            "companies or a research dataset use create_monitor instead; the monitor tools without \"news\" in the name "
+            "do not see news monitors."
         ),
         toolset="monitors",
         api="news",
@@ -250,16 +269,16 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             Field(
                 min_length=1,
                 max_length=500,
-                description='What to watch: keywords or a question for a search monitor, a boolean query for articles (e.g. "Nvidia" AND (chips OR GPU)).',
+                description='What to watch, up to 500 characters (for more, make several monitors): keywords or a question for a search monitor, a boolean query for articles (quotes match an exact phrase, e.g. "Nvidia" AND (chips OR GPU)).',
             ),
         ],
         endpoint: Annotated[
             Literal["search", "articles"], Field(description="search (default): ranked stories. articles: every matching article.")
         ] = "search",
         effort: Annotated[
-            Literal["low", "medium", "high"],
-            Field(description="Search monitors: ranking effort and price per check: low 1 credit, medium 5, high 10."),
-        ] = "low",
+            Literal["low", "medium", "high"] | None,
+            Field(description="Search monitors only: ranking effort and price per check: low 1 credit (default), medium 5, high 10."),
+        ] = None,
         every_minutes: EveryMinutes = DEFAULT_EVERY_MINUTES,
         limit: Annotated[int, Field(ge=1, le=100, description="Search monitors: results per check (default 20).")] = 20,
         group: Annotated[
@@ -276,11 +295,13 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         exclude_countries: ExcludeCountries = None,
         exclude_sources: ExcludeSources = None,
         name: Annotated[str | None, Field(max_length=120, description="Monitor name (default: the query).")] = None,
-        webhook_ids: WebhookIds = None,
+        webhook_ids: NewsWebhookIds = None,
     ) -> str:
         """Create a news monitor."""
         if webhook_ids and len(webhook_ids) > 5:
             raise UserError("A news monitor sends to at most 5 webhooks.")
+        if endpoint == "articles" and effort is not None:
+            raise UserError("effort only applies to search monitors: leave it out for endpoint=articles (priced 5 credits per 100 new articles).")
         params = monitor_params(
             query,
             endpoint=endpoint,
@@ -298,7 +319,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             {
                 "name": clip(name or query, 120),
                 "endpoint": endpoint,
-                "effort": effort if endpoint == "search" else None,
+                "effort": (effort or "low") if endpoint == "search" else None,
                 "params": params,
                 "interval_seconds": every_minutes * 60,
                 "webhook_ids": webhook_ids or [],
@@ -306,12 +327,15 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         )
         # A retry could make a second monitor, so a failed create is never resent.
         m = await call.client.post("news", "/monitors", body, idempotent=False)
-        tail = f"\nCost: {cost_text(m)}. The first check runs now."
+        tail = (
+            f"\nCost: {cost_text(m)}. The first check runs now and takes what matches from the last 2 days; after that it "
+            "keeps only what is new."
+        )
         if webhook_ids:
-            tail += f" New results also go to {plural(len(webhook_ids), 'webhook')} as plain JSON."
+            tail += f" Results go to {plural(len(webhook_ids), 'webhook')} as plain JSON, and are kept."
         else:
             tail += " With no webhook, read the results with get_news_monitor_results."
-        return f"Created news monitor {render_news_monitor(m)}{tail}"
+        return f"Created news monitor {render_news_monitor(m, running="first check running now")}{tail}"
 
     @register(
         mcp,
@@ -320,7 +344,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Get news monitors",
         description=(
             "Show one news monitor (its query, schedule, state, webhooks and recent checks), or with no monitor_id, all "
-            "your news monitors, newest first. search finds them by name or words. Free."
+            "your news monitors, newest first. search finds them by name or words. Free. Company and dataset monitors "
+            "are shown by get_monitor instead."
         ),
         toolset="monitors",
         api="news",
@@ -386,7 +411,16 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         format: Annotated[Literal["text", "json"], Field(description="text (default) or json.")] = "text",
     ) -> str:
         """The results a news monitor kept."""
-        data = await call.client.get("news", f"/monitors/{quote(monitor_id, safe='')}/results", {"limit": 100})
+        try:
+            data = await call.client.get("news", f"/monitors/{quote(monitor_id, safe='')}/results", {"limit": 100})
+        except ApiError as err:
+            if err.status < 500:
+                raise
+            cid = f" (Correlation-ID {err.correlation_id})" if err.correlation_id else ""
+            raise UserError(
+                f"The kept results could not be read right now{cid}. The monitor itself keeps checking: get_news_monitor shows "
+                "its checks and how many results each found. Tell the user the results are unavailable and try again later."
+            ) from err
         if format == "json":
             return to_json(data)
         return render_results(data, limit)
@@ -397,8 +431,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         name="update_news_monitor",
         title="Update a news monitor",
         description=(
-            "Change a news monitor: pause or resume it, check now (an extra check at the normal price, the schedule "
-            "stays), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
+            "Change a news monitor: pause it, resume it (runs one billed check right away), check now (an extra billed "
+            "check every time it is called, so do not repeat it; the timing of later checks may shift), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
             "and webhook links go with it). New words start it over: the next check keeps nothing and only marks what "
             "exists as seen. webhook_ids replaces the set; an empty list detaches all."
         ),
@@ -418,7 +452,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         effort: Annotated[
             Literal["low", "medium", "high"] | None, Field(description="Search monitors: new effort, which sets the price of every check.")
         ] = None,
-        webhook_ids: WebhookIds = None,
+        webhook_ids: NewsWebhookIds = None,
         clear_webhooks: Annotated[bool, Field(description="Detach every webhook (webhook_ids left out).")] = False,
     ) -> str:
         """Pause, resume, check now, edit or delete a news monitor."""
@@ -431,10 +465,16 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             m = await call.client.post("news", f"/monitors/{mid}/{path}", None, idempotent=False)
             if action == "run_now":
                 return (
-                    f"Checking now: {render_news_monitor(m)}\nIt costs {cost_text(m)}. It starts within seconds; "
-                    "read the check with get_news_monitor and what it kept with get_news_monitor_results."
+                    f"Checking now: {render_news_monitor(m, running='check running now')}\nThis extra check costs "
+                    f"{cost_text(m)}. It starts within seconds; read the check with get_news_monitor and what it kept with "
+                    "get_news_monitor_results."
                 )
-            return f"{'Paused' if action == 'pause' else 'Resumed'} {render_news_monitor(m)}"
+            if action == "resume":
+                return (
+                    f"Resumed {render_news_monitor(m, running='check running now')}\nResuming runs one check right away "
+                    f"({cost_text(m)}) and then continues on the schedule."
+                )
+            return f"Paused {render_news_monitor(m)}"
         body: dict[str, Any] = {}
         if name is not None:
             body["name"] = name

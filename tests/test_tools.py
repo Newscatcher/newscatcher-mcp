@@ -877,7 +877,7 @@ async def test_create_news_monitor_sends_the_saved_query(setup):
     assert call.body["endpoint"] == "search" and call.body["effort"] == "low" and call.body["interval_seconds"] == 3600
     assert call.body["params"] == {"q": "Nvidia chips", "limit": 20, "collapse": "diverse", "languages": ["en"]}
     assert call.body["webhook_ids"] == []
-    assert "1 credit a check, even when nothing is new" in text and "get_news_monitor_results" in text
+    assert "1 credit a check, about 24 credits a day, even when nothing is new" in text and "first check running now" in text and "get_news_monitor_results" in text
 
 
 async def test_create_articles_monitor_has_no_effort_and_no_search_only_params(setup):
@@ -897,7 +897,7 @@ async def test_create_news_monitor_is_not_retried_after_a_server_error(setup):
 async def test_create_news_monitor_refuses_more_than_five_webhooks(setup):
     h = setup()
     text, err = await h.call("create_news_monitor", {"query": "x", "webhook_ids": list("abcdef")})
-    assert err and "at most 5 webhooks" in text and not h.calls
+    assert err and "at most 5" in text and not h.calls
 
 
 async def test_get_news_monitor_lists_and_filters(setup):
@@ -953,3 +953,33 @@ async def test_update_news_monitor_needs_something_to_change(setup):
     h = setup()
     text, err = await h.call("update_news_monitor", {"monitor_id": "nm1"})
     assert err and "Nothing to change" in text and not h.calls
+
+
+async def test_create_articles_monitor_rejects_effort(setup):
+    h = setup()
+    text, err = await h.call("create_news_monitor", {"query": "merger", "endpoint": "articles", "effort": "high"})
+    assert err and "effort only applies to search monitors" in text and not h.calls
+
+
+async def test_news_monitor_results_server_error_says_results_are_unavailable(setup):
+    h = setup(lambda c: {"status": 500, "json": {"message": "boom"}})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert err and "could not be read right now" in text and "get_news_monitor" in text
+
+
+async def test_news_monitor_results_not_found_keeps_the_api_error(setup):
+    h = setup(lambda c: {"status": 404, "json": {"message": "Unknown monitor."}})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nope"})
+    assert err and "404" in text
+
+
+async def test_run_now_on_a_paused_monitor_says_to_resume_it(setup):
+    h = setup(lambda c: {"status": 409, "json": {"message": "The monitor is paused: resume it first"}})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})
+    assert err and "paused" in text and "Resume it first" in text and "still going" not in text
+
+
+async def test_resume_says_it_runs_and_bills_a_check(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert "runs one check right away" in text and "check running now" in text

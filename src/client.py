@@ -134,6 +134,8 @@ def error_hint(err: ApiError, api: Api) -> str:
     if err.status == 408:
         return "The search ran out of time. Narrow the window, lower page_size or simplify the query, then retry."
     if err.status == 409:
+        if "paused" in err.message.lower():
+            return "The monitor is paused. Resume it first, then ask again."
         return "Not ready yet (the run is still going). Wait, then ask again."
     if err.status == 422:
         return "A parameter is invalid. Fix it as the message says; do not retry unchanged."
