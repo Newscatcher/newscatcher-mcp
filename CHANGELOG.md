@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- News monitors: `create_news_monitor`, `get_news_monitor`, `get_news_monitor_results` and `update_news_monitor`. A news
+  monitor saves a `search_news` or `list_articles` query, runs it on a schedule (10 minutes to 15 days) and keeps only
+  the new results (the last 100), which `get_news_monitor_results` reads. Webhooks are optional. `update_news_monitor`
+  pauses, resumes, checks now, edits (name, words, schedule, effort, webhooks) or deletes. Creating and checking now are
+  never retried after a failure, because a retry could be billed twice.
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed
