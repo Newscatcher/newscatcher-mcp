@@ -49,7 +49,8 @@ NewsWebhookIds = Annotated[
     Field(
         description=(
             "Send each check's new results to these webhooks (up to 5): their ids (UUIDs) from the NewsCatcher Platform's "
-            "Webhooks page. Ask the user, never invent. Leave out for none: the results are only kept."
+            "Webhooks page (made there only; no tool creates or lists them). Ask the user, never invent. Leave out for "
+            "none: the results are only kept."
         )
     ),
 ]

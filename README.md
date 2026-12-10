@@ -110,8 +110,9 @@ instructions tell models so; some skills mention them for local setups.
 `get_research` also takes `exclude_rows` (leave out rows after checking; counts cover the kept rows) and
 `sort` (`newest`, `oldest`, `importance`).
 
-Webhooks: `start_research` and `create_monitor` take `webhook_ids` (from the NewsCatcher Platform's Webhooks page) to
-send results there; `keep_updated` monitors get the run's webhooks.
+Webhooks: `start_research`, `create_monitor` and `create_news_monitor` take `webhook_ids` to send results there;
+`keep_updated` monitors get the run's webhooks. Webhooks are created only on the NewsCatcher Platform's Webhooks page:
+the MCP server cannot create or list them, so the user gives the ids.
 
 ## Example
 

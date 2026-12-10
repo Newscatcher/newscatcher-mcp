@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-10
+
+### Changed
+
+- Webhooks: the server instructions, both `webhook_ids` descriptions and the README say that webhooks are made only on
+  the NewsCatcher Platform's Webhooks page and that no tool creates or lists them, so the agent asks the user for the
+  ids. The instructions and README now name `create_news_monitor` with the other tools that take webhooks.
+
 ## [0.6.3] - 2026-12-10
 
 ### Added

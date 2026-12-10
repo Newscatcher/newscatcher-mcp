@@ -36,7 +36,7 @@ Pick the tool by the question:
 - Keep any of these updated on a schedule: start_research(keep_updated=true) or create_monitor; read results with get_monitor_updates.
 - Watch a news query (search_news or list_articles) and keep only what is new: create_news_monitor; read what it kept with get_news_monitor_results; manage it with get_news_monitor and update_news_monitor.
 - Reusable sets of companies: save_company_list, get_company_list, edit_company_list. Find a monitor or list by name, topic or company: search= on get_monitor or get_company_list.
-- Send results to the user's webhooks: webhook_ids on start_research or create_monitor (ids from the NewsCatcher Platform's Webhooks page; ask, never invent); resend_results sends them again.
+- Send results to the user's webhooks: webhook_ids on start_research, create_monitor or create_news_monitor; resend_results sends them again. Webhooks are made only on the NewsCatcher Platform's Webhooks page: these tools cannot create or list them, so ask the user for the ids and never invent them.
 - Credits, limits, plan: get_account.
 
 Dates: "this week" = Monday to now, "last week" = the previous Monday–Sunday, "last month" = the previous calendar month (UTC); a window without an end ends today. Say the exact dates you used.
