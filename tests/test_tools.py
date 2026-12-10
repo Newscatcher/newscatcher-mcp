@@ -1108,3 +1108,16 @@ async def test_unknown_webhook_on_a_news_monitor_points_to_the_platform(setup):
     h = setup(lambda c: {"status": 403, "json": {"message": "webhook_ids: Webhook 0000 is not active."}})
     text, err = await h.call("create_news_monitor", {"query": "x", "webhook_ids": ["0000"]})
     assert err and "Webhooks page" in text and "plan does not include" not in text
+
+
+async def test_run_now_too_soon_is_not_retried_and_names_the_wait(setup):
+    h = setup(lambda c: {"status": 429, "json": {"message": "A run started less than 60 seconds ago: try again in 7 seconds."}})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})
+    assert err and len(h.calls) == 1 and "Wait 7 s" in text and "none was started or charged" in text
+
+
+async def test_empty_monitor_ids_are_refused_before_any_call(setup):
+    h = setup()
+    for tool, args in (("update_news_monitor", {"monitor_id": "", "action": "resume"}), ("get_news_monitor_results", {"monitor_id": ""})):
+        text, err = await h.call(tool, args)
+        assert err and not h.calls
