@@ -2,6 +2,57 @@
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-10
+
+### Changed
+
+- Webhooks: the server instructions, both `webhook_ids` descriptions and the README say that webhooks are made only on
+  the NewsCatcher Platform's Webhooks page and that no tool creates or lists them, so the agent asks the user for the
+  ids. The instructions and README now name `create_news_monitor` with the other tools that take webhooks.
+
+## [0.6.3] - 2026-12-10
+
+### Added
+
+- `backfill` on `create_news_monitor` and on `update_news_monitor(action=resume)`: `false` makes the check that runs at
+  once only mark what exists as seen (nothing sent, kept or charged), so only later news is kept. The create text says
+  a first article check can take up to 10,000 articles if the plan allows (about 500 credits).
+
+### Removed
+
+- `uv.lock`, added by mistake.
+
+## [0.6.2] - 2026-12-10
+
+### Added
+
+- News monitor cron schedules: `create_news_monitor` and `update_news_monitor` take `cron` (five fields) with `timezone` instead of `every_minutes`, one at a time (both is refused); `timezone` alone moves a cron monitor's zone. A cron monitor reads as its plain words and zone in lists.
+
+### Changed
+
+- Resuming an active news monitor changes nothing and runs no check; the tool text says so.
+
+## [0.6.1] - 2026-12-10
+
+### Added
+
+- News monitor plan limits (2026-12-10): `get_news_monitor` ends its list with the plan's active monitors of the most allowed and the shortest check interval; `create_news_monitor` and `every_minutes` say the limits (Free 10 active and 60 minutes, others 100 and 10). A refusal is passed on with the API's reason.
+
+## [0.6.0] - 2026-12-09
+
+Needs News API 1.5.1 (the `/monitors` endpoints, with cron schedules and plan limits).
+
+### Added
+- News monitors: `create_news_monitor`, `get_news_monitor`, `get_news_monitor_results` and `update_news_monitor`. A news
+  monitor saves a `search_news` or `list_articles` query, runs it on a schedule (10 minutes to 15 days) and keeps only
+  the new results (the last 100), which `get_news_monitor_results` reads. Webhooks are optional. `update_news_monitor`
+  pauses, resumes, checks now, edits (name, words, schedule, effort, webhooks) or deletes. Creating, checking now,
+  pausing and resuming are never retried after a failure, because a retry could be billed twice.
+- Costs as the API bills them: a search monitor pays for every check, also one that finds nothing new (but not the silent
+  check after its words change, which the API now makes free); an article monitor pays 5 credits per started block of up to 100 new articles, and a
+  check with nothing new is free.
+- `get_news_monitor(search=…)` reads every page of monitors before filtering by name or words.
+
 ## [0.5.2] - 2026-12-09
 
 ### Changed
