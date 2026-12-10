@@ -908,6 +908,12 @@ async def test_get_news_monitor_lists_and_filters(setup):
     assert "nm2" in text and "nm1" not in text
 
 
+async def test_get_news_monitor_shows_the_plan_limits(setup):
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [NEWS_MONITOR], "active_count": 10, "max_active": 10, "min_interval_seconds": 3600}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "Plan: 10 of 10 active monitors; the shortest schedule is hourly." in text
+
+
 async def test_get_news_monitor_search_reads_every_page(setup):
     # 250 monitors over two pages; the only match is on the second page.
     page1 = [{**NEWS_MONITOR, "id": f"a{i}", "name": f"Other {i}", "params": {"q": "x"}} for i in range(200)]

@@ -59,7 +59,7 @@ EveryMinutes = Annotated[
     Field(
         ge=MIN_EVERY_MINUTES,
         le=MAX_EVERY_MINUTES,
-        description="Whole minutes (not seconds) between checks: 10 at the shortest, 21600 (15 days) at the longest. Default 1440 (daily).",
+        description="Whole minutes (not seconds) between checks: 10 at the shortest (60 on the Free plan; get_news_monitor says the plan's shortest), 21600 (15 days) at the longest. Default 1440 (daily).",
     ),
 ]
 
@@ -261,6 +261,25 @@ async def all_news_monitors(call: Call) -> tuple[list[dict[str, Any]], int | Non
     return out, len(out)
 
 
+def plan_line(data: dict[str, Any] | None) -> str:
+    """What the plan allows, from the list: active monitors of the most allowed, and the shortest interval.
+
+    Args:
+        data (dict[str, Any] | None): The list answer.
+
+    Returns:
+        str: A line starting with a newline, or an empty string when the API sent none of it.
+    """
+    d = data or {}
+    parts: list[str] = []
+    if isinstance(d.get("active_count"), int):
+        cap = d.get("max_active")
+        parts.append(f"{d['active_count']} of {cap} active monitors" if isinstance(cap, int) else f"{d['active_count']} active monitors")
+    if isinstance(d.get("min_interval_seconds"), int):
+        parts.append(f"the shortest schedule is {every_text(d['min_interval_seconds'])}")
+    return f"\nPlan: {'; '.join(parts)}." if parts else ""
+
+
 def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     """Register the news monitors toolset (part of ``monitors``).
 
@@ -281,7 +300,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "new articles). "
             "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days. "
             "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
-            "is optional and sends each check's new results to the user's webhooks as plain JSON. For a watchlist of "
+            "is optional and sends each check's new results to the user's webhooks as plain JSON. A plan allows a number of "
+            "active monitors (Free 10, others 100; paused ones do not count): creating or resuming past it is refused with the "
+            "reason, so pause or delete one first. For a watchlist of "
             "companies or a research dataset use create_monitor instead; the monitor tools without \"news\" in the name "
             "do not see news monitors."
         ),
@@ -407,7 +428,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 return "No news monitors yet. Create one with create_news_monitor."
             total = int((data or {}).get("total") or len(ms))
             more = f"\nShowing {offset + 1}-{offset + len(ms)} of {total}." + (f" Next page: offset={offset + limit}." if offset + limit < total else "")
-            return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + more
+            return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + more + plan_line(data)
         mid = quote(monitor_id, safe="")
         m, runs = await asyncio.gather(
             call.client.get("news", f"/monitors/{mid}"),

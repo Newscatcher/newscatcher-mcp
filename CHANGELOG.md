@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-10
+
+### Added
+
+- News monitor plan limits (2026-12-10): `get_news_monitor` ends its list with the plan's active monitors of the most allowed and the shortest check interval; `create_news_monitor` and `every_minutes` say the limits (Free 10 active and 60 minutes, others 100 and 10). A refusal is passed on with the API's reason.
+
 ## [0.6.0] - 2026-12-09
 
 Needs News API 1.5.0 (the `/monitors` endpoints).
