@@ -347,7 +347,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "search_news query (endpoint=search: ranked stories, effort low/medium/high at 1/5/10 credits a check) or a "
             "saved list_articles query (endpoint=articles: every matching article, 5 credits per started block of up to 100 "
             "new articles). "
-            "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days. "
+            "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days "
+            "(articles: up to 10,000 if the plan allows, about 500 credits), or with backfill=false only marks what exists "
+            "as seen, free. "
             "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
             "is optional and sends each check's new results to the user's webhooks as plain JSON. A plan allows a number of "
             "active monitors (Free 10, others 100; paused ones do not count): creating or resuming past it is refused with the "
@@ -395,6 +397,15 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         exclude_sources: ExcludeSources = None,
         name: Annotated[str | None, Field(max_length=120, description="Monitor name (default: the query).")] = None,
         webhook_ids: NewsWebhookIds = None,
+        backfill: Annotated[
+            bool,
+            Field(
+                description=(
+                    "First check: true (default) takes what matches from the last 2 days, billed. false: it only marks "
+                    "what exists as seen, sends and charges nothing; only later news is kept."
+                )
+            ),
+        ] = True,
     ) -> str:
         """Create a news monitor."""
         if webhook_ids and len(webhook_ids) > 5:
@@ -422,14 +433,17 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 "params": params,
                 **schedule_fields(every_minutes, cron, timezone, new=True),
                 "webhook_ids": webhook_ids or [],
+                "backfill": backfill,
             }
         )
         # A retry could make a second monitor, so a failed create is never resent.
         m = await call.client.post("news", "/monitors", body, idempotent=False)
-        tail = (
-            f"\nCost: {cost_text(m)}. The first check runs now and takes what matches from the last 2 days; after that it "
-            "keeps only what is new."
+        first = (
+            "takes what matches from the last 2 days"
+            if backfill
+            else "only marks what exists as seen (free, nothing kept or sent)"
         )
+        tail = f"\nCost: {cost_text(m)}. The first check runs now and {first}; after that it keeps only what is new."
         if webhook_ids:
             tail += f" Results go to {plural(len(webhook_ids), 'webhook')} as plain JSON, and are kept."
         else:
@@ -538,7 +552,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         name="update_news_monitor",
         title="Update a news monitor",
         description=(
-            "Change a news monitor: pause it, resume a paused one (runs one billed check right away), check now (an extra billed "
+            "Change a news monitor: pause it, resume a paused one (runs one billed check right away that catches up on what "
+            "was missed, or with backfill=false only marks it as seen, free), check now (an extra billed "
             "check every time it is called, so do not repeat it; the schedule stays as it was), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
             "and webhook links go with it). New words start it over: the results kept so far are deleted, and the next check "
             "keeps nothing, sends nothing and is free. webhook_ids replaces the set; an empty list detaches all."
@@ -563,6 +578,15 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         ] = None,
         webhook_ids: NewsWebhookIds = None,
         clear_webhooks: Annotated[bool, Field(description="Detach every webhook (webhook_ids left out).")] = False,
+        backfill: Annotated[
+            bool,
+            Field(
+                description=(
+                    "action=resume only. true (default): the check that runs at once sends what was missed while paused, "
+                    "billed. false: it only marks that as seen, free; only later news is kept."
+                )
+            ),
+        ] = True,
     ) -> str:
         """Pause, resume, check now, edit or delete a news monitor."""
         mid = quote(monitor_id, safe="")
@@ -571,7 +595,10 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             return f"Deleted news monitor {monitor_id} (its checks, kept results and webhook links went with it)."
         if action in ("pause", "resume", "run_now"):
             path = {"pause": "pause", "resume": "resume", "run_now": "run"}[action]
-            m = await call.client.post("news", f"/monitors/{mid}/{path}", None, idempotent=False)
+            if not backfill and action != "resume":
+                raise UserError("backfill only applies to action=resume.")
+            payload = {"backfill": False} if action == "resume" and not backfill else None
+            m = await call.client.post("news", f"/monitors/{mid}/{path}", payload, idempotent=False)
             if action == "run_now":
                 return (
                     f"Checking now: {render_news_monitor(m, running='check running now')}\nThis extra check costs "
@@ -580,8 +607,13 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 )
             if action == "resume":
                 return (
-                    f"Resumed {render_news_monitor(m, running='check running now')}\nResuming a paused monitor runs one check right away "
-                    f"({cost_text(m)}) and then continues on the schedule; resuming an active one changes nothing."
+                    f"Resumed {render_news_monitor(m, running='check running now')}\n"
+                    + (
+                        f"Resuming a paused monitor runs one check right away that sends what was missed ({cost_text(m)})"
+                        if backfill
+                        else "Resuming a paused monitor runs one check right away that only marks what was missed as seen (free)"
+                    )
+                    + "; then it continues on the schedule. Resuming an active one changes nothing."
                 )
             return f"Paused {render_news_monitor(m)}"
         body: dict[str, Any] = {}

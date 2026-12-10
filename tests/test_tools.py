@@ -986,6 +986,24 @@ async def test_get_news_monitor_results_empty(setup):
     assert "Nothing kept yet" in text
 
 
+async def test_create_news_monitor_backfill_false_makes_the_first_check_silent(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
+    text, err = await h.call("create_news_monitor", {"query": "x", "backfill": False})
+    assert not err and h.calls[0].body["backfill"] is False and "only marks what exists as seen (free" in text
+    await h.call("create_news_monitor", {"query": "x"})
+    assert h.calls[1].body["backfill"] is True
+
+
+async def test_resume_news_monitor_backfill(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume", "backfill": False})
+    assert h.calls[-1].url.endswith("/monitors/nm1/resume") and h.calls[-1].body == {"backfill": False} and "(free)" in text
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert not h.calls[-1].body and "sends what was missed" in text
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "pause", "backfill": False})
+    assert err and "only applies to action=resume" in text
+
+
 async def test_update_news_monitor_actions(setup):
     h = setup(lambda c: {"status": 202 if c.url.endswith("/run") else 200, "json": NEWS_MONITOR})
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})

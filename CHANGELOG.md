@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-10
+
+### Added
+
+- `backfill` on `create_news_monitor` and on `update_news_monitor(action=resume)`: `false` makes the check that runs at
+  once only mark what exists as seen (nothing sent, kept or charged), so only later news is kept. The create text says
+  a first article check can take up to 10,000 articles if the plan allows (about 500 credits).
+
+### Removed
+
+- `uv.lock`, added by mistake.
+
 ## [0.6.2] - 2026-12-10
 
 ### Added
