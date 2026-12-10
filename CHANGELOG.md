@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-10
+
+### Added
+
+- News monitor cron schedules: `create_news_monitor` and `update_news_monitor` take `cron` (five fields) with `timezone` instead of `every_minutes`, one at a time (both is refused); `timezone` alone moves a cron monitor's zone. A cron monitor reads as its plain words and zone in lists.
+
 ## [0.6.1] - 2026-12-10
 
 ### Added

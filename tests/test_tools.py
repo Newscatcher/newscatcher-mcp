@@ -880,6 +880,42 @@ async def test_create_news_monitor_sends_the_saved_query(setup):
     assert "1 credit a check, about 24 credits a day, even when nothing is new" in text and "first check running now" in text and "get_news_monitor_results" in text
 
 
+NEWS_CRON_MONITOR = {**NEWS_MONITOR, "interval_seconds": None, "cron": "0 9 * * 1-5", "timezone": "Europe/Berlin", "schedule_human_readable": "At 09:00, Monday through Friday"}
+
+
+async def test_create_news_monitor_with_a_cron_sends_it_with_its_zone_and_no_interval(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_CRON_MONITOR})
+    text, err = await h.call("create_news_monitor", {"query": "Nvidia chips", "cron": "0 9 * * 1-5", "timezone": "Europe/Berlin"})
+    assert not err
+    body = h.calls[0].body
+    assert body["cron"] == "0 9 * * 1-5" and body["timezone"] == "Europe/Berlin" and "interval_seconds" not in body
+    assert "At 09:00, Monday through Friday (Europe/Berlin)" in text and "1 credit a check, even when nothing is new" in text
+
+
+async def test_create_news_monitor_is_daily_with_no_schedule_and_utc_for_a_bare_cron(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
+    await h.call("create_news_monitor", {"query": "x"})
+    assert h.calls[0].body["interval_seconds"] == 86400
+    await h.call("create_news_monitor", {"query": "x", "cron": "*/30 * * * *"})
+    assert h.calls[1].body["cron"] == "*/30 * * * *" and h.calls[1].body["timezone"] == "UTC"
+
+
+async def test_create_news_monitor_refuses_both_schedules_and_a_zone_without_a_cron(setup):
+    h = setup()
+    text, err = await h.call("create_news_monitor", {"query": "x", "every_minutes": 60, "cron": "0 * * * *"})
+    assert err and "not both" in text
+    text, err = await h.call("create_news_monitor", {"query": "x", "timezone": "UTC"})
+    assert err and "goes with cron" in text and not h.calls
+
+
+async def test_update_news_monitor_changes_to_a_cron_or_moves_only_the_zone(setup):
+    h = setup(lambda c: {"json": NEWS_CRON_MONITOR})
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "cron": "0 9 * * MON", "timezone": "America/New_York"})
+    assert h.calls[-1].body == {"cron": "0 9 * * MON", "timezone": "America/New_York"}
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "timezone": "Europe/Berlin"})
+    assert h.calls[-1].body == {"timezone": "Europe/Berlin"}
+
+
 async def test_create_articles_monitor_has_no_effort_and_no_search_only_params(setup):
     h = setup(lambda c: {"status": 201, "json": {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}}})
     text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles"})

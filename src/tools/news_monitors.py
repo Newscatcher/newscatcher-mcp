@@ -54,6 +54,55 @@ NewsWebhookIds = Annotated[
     ),
 ]
 
+CronField = Annotated[
+    str | None,
+    Field(
+        min_length=5,
+        max_length=120,
+        description=(
+            'A schedule at set times instead of every_minutes: five cron fields "minute hour day-of-month month day-of-week", '
+            'e.g. "0 9 * * 1-5" weekdays at 9:00, "0 9 * * MON" Mondays at 9:00, "*/30 * * * *" every 30 minutes. Names (MON, JAN) '
+            "are fine; no seconds, no @daily. Send cron or every_minutes, never both. The plan's shortest gap applies to the closest two runs."
+        ),
+    ),
+]
+TimezoneField = Annotated[
+    str | None,
+    Field(
+        min_length=1,
+        max_length=64,
+        description='IANA time zone for the cron, e.g. "Europe/Berlin" or "America/New_York" (default UTC). Ask the user once if you do not know theirs; only with cron.',
+    ),
+]
+
+
+def schedule_fields(every_minutes: int | None, cron: str | None, timezone: str | None, *, new: bool) -> dict[str, Any]:
+    """The one schedule the API takes: an interval or a cron with its zone.
+
+    Args:
+        every_minutes (int | None): Minutes between checks.
+        cron (str | None): Five cron fields.
+        timezone (str | None): IANA zone for the cron.
+        new (bool): A monitor being made (daily when nothing is given), not changed.
+
+    Returns:
+        dict[str, Any]: The fields to send.
+
+    Raises:
+        UserError: Both schedules were given, or a zone came with no cron on a new monitor.
+    """
+    if every_minutes is not None and cron is not None:
+        raise UserError("Send either every_minutes or cron, not both.")
+    if cron is not None:
+        return {"cron": cron.strip(), "timezone": timezone or "UTC"}
+    if timezone is not None and every_minutes is None:
+        if new:
+            raise UserError("timezone goes with cron: leave it out for every_minutes.")
+        return {"timezone": timezone}
+    minutes = every_minutes if every_minutes is not None else (DEFAULT_EVERY_MINUTES if new else None)
+    return {"interval_seconds": minutes * 60} if minutes is not None else {}
+
+
 EveryMinutes = Annotated[
     int,
     Field(
@@ -123,7 +172,7 @@ def render_news_monitor(m: dict[str, Any], *, running: str | None = None) -> str
     sends = plural(hooks, "webhook") if hooks else "no webhook (results are kept)"
     return (
         f"{m.get('id')} · \"{clip(m.get('name'), 80)}\" · news monitor, {kind} · \"{clip(params.get('q') or '', 100)}\" · "
-        f"{every_text(m.get('interval_seconds'))} · {state} · {sends}"
+        f"{str(m.get('schedule_human_readable') or m['cron']) + ' (' + str(m.get('timezone') or 'UTC') + ')' if m.get('cron') else every_text(m.get('interval_seconds'))} · {state} · {sends}"
     )
 
 
@@ -294,7 +343,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         name="create_news_monitor",
         title="Create a news monitor",
         description=(
-            "Watch a news query on a schedule and keep only the results that are new each check. It is a saved "
+            "Watch a news query on a schedule (every N minutes, or at set times with cron + timezone) and keep only the results that are new each check. It is a saved "
             "search_news query (endpoint=search: ranked stories, effort low/medium/high at 1/5/10 credits a check) or a "
             "saved list_articles query (endpoint=articles: every matching article, 5 credits per started block of up to 100 "
             "new articles). "
@@ -327,7 +376,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             Literal["low", "medium", "high"] | None,
             Field(description="Search monitors only: ranking effort and price per check: low 1 credit (default), medium 5, high 10."),
         ] = None,
-        every_minutes: EveryMinutes = DEFAULT_EVERY_MINUTES,
+        every_minutes: Annotated[EveryMinutes | None, Field(description="Minutes between checks (default 1440, daily). Or use cron.")] = None,
+        cron: CronField = None,
+        timezone: TimezoneField = None,
         limit: Annotated[int, Field(ge=1, le=100, description="Search monitors: results per check (default 20).")] = 20,
         group: Annotated[
             Literal["diverse", "story", "all"],
@@ -369,7 +420,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 "endpoint": endpoint,
                 "effort": (effort or "low") if endpoint == "search" else None,
                 "params": params,
-                "interval_seconds": every_minutes * 60,
+                **schedule_fields(every_minutes, cron, timezone, new=True),
                 "webhook_ids": webhook_ids or [],
             }
         )
@@ -504,7 +555,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         ] = "edit",
         name: Annotated[str | None, Field(min_length=1, max_length=120, description="New name.")] = None,
         query: Annotated[str | None, Field(min_length=1, max_length=500, description="New words or boolean query.")] = None,
-        every_minutes: Annotated[int | None, Field(ge=MIN_EVERY_MINUTES, le=MAX_EVERY_MINUTES, description="New minutes between checks.")] = None,
+        every_minutes: Annotated[int | None, Field(ge=MIN_EVERY_MINUTES, le=MAX_EVERY_MINUTES, description="New minutes between checks. Or use cron.")] = None,
+        cron: CronField = None,
+        timezone: TimezoneField = None,
         effort: Annotated[
             Literal["low", "medium", "high"] | None, Field(description="Search monitors: new effort, which sets the price of every check.")
         ] = None,
@@ -534,8 +587,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         body: dict[str, Any] = {}
         if name is not None:
             body["name"] = name
-        if every_minutes is not None:
-            body["interval_seconds"] = every_minutes * 60
+        body.update(schedule_fields(every_minutes, cron, timezone, new=False))
         if effort is not None:
             body["effort"] = effort
         if webhook_ids is not None:
