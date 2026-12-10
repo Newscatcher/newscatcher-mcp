@@ -300,7 +300,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def get_monitor_updates(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The monitor.")],
         run_id: Annotated[str | None, Field(description="A specific monitor run (default: the latest).")] = None,
         feed: Annotated[bool, Field(description="Every story or row the monitor has, newest first, instead of one run's delivery.")] = False,
         days: Annotated[
@@ -399,7 +399,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def update_monitor(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The monitor.")],
         action: Annotated[
             Literal["edit", "pause", "resume", "run_now", "delete"], Field(description="What to do (default edit).")
         ] = "edit",

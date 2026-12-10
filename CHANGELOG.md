@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-10
+
+### Fixed
+
+- `update_news_monitor(action=run_now)` within a minute of the monitor's last check: the API's 429 is no longer
+  retried (retrying inside one call cannot outwait it, and took about 30 s), and the answer names the API's wait and
+  says no check was started or charged.
+- An empty `monitor_id` on `update_news_monitor`, `get_news_monitor_results` and the two monitor tools that require
+  one is refused before any request, instead of reaching the API.
+
 ## [0.6.5] - 2026-12-10
 
 ### Fixed

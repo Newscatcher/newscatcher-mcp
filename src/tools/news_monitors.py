@@ -552,7 +552,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def get_news_monitor_results(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The news monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The news monitor.")],
         limit: Annotated[int, Field(ge=1, le=100, description="Results to show (default 25).")] = 25,
         format: Annotated[Literal["text", "json"], Field(description="text (default) or json.")] = "text",
     ) -> str:
@@ -589,7 +589,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def update_news_monitor(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The news monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The news monitor.")],
         action: Annotated[
             Literal["edit", "pause", "resume", "run_now", "delete"], Field(description="What to do (default edit).")
         ] = "edit",
