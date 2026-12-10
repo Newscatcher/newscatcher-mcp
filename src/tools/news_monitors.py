@@ -151,6 +151,20 @@ def cost_text(m: dict[str, Any]) -> str:
     return f"{plural(credits, 'credit')} a check{per_day}, even when nothing is new"
 
 
+def check_cost(m: dict[str, Any]) -> str:
+    """What one extra check costs, in credits, without the daily estimate.
+
+    Args:
+        m (dict[str, Any]): Monitor from the API.
+
+    Returns:
+        str: The phrase.
+    """
+    if m.get("endpoint") == "articles":
+        return "5 credits per started block of up to 100 new articles; nothing new is free"
+    return f"{plural(RUN_CREDITS.get(str(m.get('effort') or 'medium'), 5), 'credit')}, even if nothing is new"
+
+
 def render_news_monitor(m: dict[str, Any], *, running: str | None = None) -> str:
     """One monitor in one line.
 
@@ -187,6 +201,8 @@ def render_run(r: dict[str, Any]) -> str:
         str: The line.
     """
     status = r.get("status") or "running"
+    if status == "running" or r.get("found") is None:
+        return f"- {r.get('id')} · {when(r.get('started_at'))} · {status}"
     return (
         f"- {r.get('id')} · {when(r.get('started_at'))} · {status} · found {r.get('found', 0)}, "
         f"new {r.get('new', 0)}, kept or sent {r.get('delivered', 0)} · {plural(int(r.get('credits') or 0), 'credit')}"
@@ -225,7 +241,10 @@ def render_results(data: dict[str, Any], limit: int) -> str:
     """
     checks = (data or {}).get("checks") or []
     if not checks:
-        return "Nothing kept yet. Results show here once a check finds something new."
+        return (
+            "Nothing kept yet. Results show here once a check finds something new; results waiting for a webhook that "
+            "refused them show once it accepts them."
+        )
     head = f"{plural(int(data.get('items_total') or 0), 'result')} kept, the last 100 at most, by check, latest first."
     out, shown = [head], 0
     for i, c in enumerate(checks):
@@ -491,7 +510,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 return to_json(data)
             ms = (data or {}).get("results") or []
             if not ms:
-                return "No news monitors yet. Create one with create_news_monitor."
+                return "No news monitors yet. Create one with create_news_monitor." + plan_line(data)
             total = int((data or {}).get("total") or len(ms))
             more = f"\nShowing {offset + 1}-{offset + len(ms)} of {total}." + (f" Next page: offset={offset + limit}." if offset + limit < total else "")
             return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + more + plan_line(data)
@@ -504,6 +523,11 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             return to_json({**m, "recent_runs": (runs or {}).get("results")})
         rs = (runs or {}).get("results") or []
         recent = "Recent checks:\n" + "\n".join(render_run(r) for r in rs) if rs else "No checks yet."
+        if rs and rs[0].get("status") == "delivery_failed":
+            recent += (
+                "\nA webhook did not accept the latest results. They are kept and sent again with the next check, with no "
+                "new search and no charge; the reason (its answer) is in that webhook's history on the NewsCatcher Platform."
+            )
         total = int((runs or {}).get("total") or len(rs))
         more = f" (latest {len(rs)} of {total})" if total > len(rs) else ""
         return (
@@ -598,23 +622,27 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             path = {"pause": "pause", "resume": "resume", "run_now": "run"}[action]
             if not backfill and action != "resume":
                 raise UserError("backfill only applies to action=resume.")
+            if action == "resume":
+                current = await call.client.get("news", f"/monitors/{mid}")
+                if current.get("status") == "active":
+                    return f"Already active, nothing changed: {render_news_monitor(current)}"
             payload = {"backfill": False} if action == "resume" and not backfill else None
             m = await call.client.post("news", f"/monitors/{mid}/{path}", payload, idempotent=False)
             if action == "run_now":
                 return (
                     f"Checking now: {render_news_monitor(m, running='check running now')}\nThis extra check costs "
-                    f"{cost_text(m)}. It starts within seconds; read the check with get_news_monitor and what it kept with "
+                    f"{check_cost(m)}. It starts within seconds; read the check with get_news_monitor and what it kept with "
                     "get_news_monitor_results."
                 )
             if action == "resume":
                 return (
                     f"Resumed {render_news_monitor(m, running='check running now')}\n"
                     + (
-                        f"Resuming a paused monitor runs one check right away that sends what was missed ({cost_text(m)})"
+                        f"It runs one check right away that sends what was missed ({check_cost(m)})"
                         if backfill
-                        else "Resuming a paused monitor runs one check right away that only marks what was missed as seen (free)"
+                        else "It runs one check right away that only marks what was missed as seen (free)"
                     )
-                    + "; then it continues on the schedule. Resuming an active one changes nothing."
+                    + "; then it continues on the schedule."
                 )
             return f"Paused {render_news_monitor(m)}"
         body: dict[str, Any] = {}

@@ -861,6 +861,11 @@ async def test_each_attempt_is_capped_by_the_time_left(respx_mock):
 
 # ---------------------------------------------------------------- news monitors
 
+def paused_on_read(c):
+    """A paused monitor on GET, the active one after a write (resume reads the monitor first)."""
+    return {"json": {**NEWS_MONITOR, "status": "paused", "paused_reason": "user"} if c.method == "GET" else NEWS_MONITOR}
+
+
 NEWS_MONITOR = {
     "id": "nm1", "name": "Nvidia chips", "endpoint": "search", "effort": "low", "params": {"q": "Nvidia chips", "limit": 20},
     "interval_seconds": 3600, "webhook_ids": [], "status": "active", "paused_reason": None, "initialized": True,
@@ -995,7 +1000,7 @@ async def test_create_news_monitor_backfill_false_makes_the_first_check_silent(s
 
 
 async def test_resume_news_monitor_backfill(setup):
-    h = setup(lambda c: {"json": NEWS_MONITOR})
+    h = setup(paused_on_read)
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume", "backfill": False})
     assert h.calls[-1].url.endswith("/monitors/nm1/resume") and h.calls[-1].body == {"backfill": False} and "(free)" in text
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
@@ -1005,9 +1010,10 @@ async def test_resume_news_monitor_backfill(setup):
 
 
 async def test_update_news_monitor_actions(setup):
-    h = setup(lambda c: {"status": 202 if c.url.endswith("/run") else 200, "json": NEWS_MONITOR})
+    h = setup(lambda c: {"status": 202, "json": NEWS_MONITOR} if c.url.endswith("/run") else paused_on_read(c))
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "run_now"})
-    assert h.calls[-1].method == "POST" and h.calls[-1].url.endswith("/monitors/nm1/run") and "1 credit a check" in text
+    assert h.calls[-1].method == "POST" and h.calls[-1].url.endswith("/monitors/nm1/run")
+    assert "This extra check costs 1 credit, even if nothing is new." in text and "a day" not in text
     await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "pause"})
     assert h.calls[-1].url.endswith("/monitors/nm1/pause")
     await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
@@ -1056,6 +1062,49 @@ async def test_run_now_on_a_paused_monitor_says_to_resume_it(setup):
 
 
 async def test_resume_says_it_runs_and_bills_a_check(setup):
-    h = setup(lambda c: {"json": NEWS_MONITOR})
+    h = setup(paused_on_read)
     text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
     assert "runs one check right away" in text and "check running now" in text
+
+
+async def test_resume_an_active_news_monitor_changes_nothing(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert not err and "Already active, nothing changed" in text and "runs one check" not in text
+    assert [c.method for c in h.calls] == ["GET"]
+
+
+async def test_resume_an_articles_monitor_has_no_nested_brackets(setup):
+    articles = {**NEWS_MONITOR, "endpoint": "articles", "effort": None}
+    h = setup(lambda c: {"json": {**articles, "status": "paused"} if c.method == "GET" else articles})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "resume"})
+    assert "(5 credits per started block of up to 100 new articles; nothing new is free)" in text
+
+
+async def test_get_news_monitor_explains_a_refused_delivery_and_a_running_check(setup):
+    runs = [
+        {"id": "r2", "started_at": "2026-12-09T10:00:00Z", "status": "running", "found": None, "new": None, "delivered": None, "credits": None},
+        {"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "found": 5, "new": 2, "delivered": 2, "credits": 1},
+    ]
+    h = setup(lambda c: {"json": {"total": 2, "count": 2, "results": runs}} if c.url.split("?")[0].endswith("/runs") else {"json": NEWS_MONITOR})
+    text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
+    assert "None" not in text and "· running" in text and "found 5, new 2" in text and "did not accept" not in text
+    failed = [{"id": "r3", "started_at": "2026-12-09T11:00:00Z", "status": "delivery_failed", "found": 5, "new": 3, "delivered": 0, "credits": 1}]
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": failed}} if c.url.split("?")[0].endswith("/runs") else {"json": NEWS_MONITOR})
+    text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
+    assert "A webhook did not accept the latest results" in text and "no charge" in text and "NewsCatcher Platform" in text
+
+
+async def test_get_news_monitor_empty_list_shows_the_plan_limits(setup):
+    h = setup(lambda c: {"json": {"total": 0, "count": 0, "results": [], "active_count": 0, "max_active": 10, "min_interval_seconds": 3600}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "No news monitors yet" in text and "Plan: 0 of 10 active monitors; the shortest schedule is hourly." in text
+
+
+async def test_unknown_webhook_on_a_news_monitor_points_to_the_platform(setup):
+    h = setup(lambda c: {"status": 404, "json": {"message": "webhook_ids: Webhook 0000 not found."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "webhook_ids": ["0000"]})
+    assert err and "Webhooks page" in text and "never invent" in text and "earlier tool results" not in text
+    h = setup(lambda c: {"status": 403, "json": {"message": "webhook_ids: Webhook 0000 is not active."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "webhook_ids": ["0000"]})
+    assert err and "Webhooks page" in text and "plan does not include" not in text
