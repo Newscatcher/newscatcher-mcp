@@ -113,6 +113,11 @@ def error_hint(err: ApiError, api: Api) -> str:
         return ""  # the message already says what to do
     if err.code in CODE_HINTS:
         return CODE_HINTS[err.code]
+    if api == "news" and err.status in (403, 404) and "webhook" in err.message.lower():
+        return (
+            "Check the webhook ids on the NewsCatcher Platform's Webhooks page (only active ones of this workspace "
+            "work), or ask the user; never invent one. Nothing was created or changed."
+        )
     if err.status == 401:
         return (
             "The NewsCatcher API key is missing or invalid. Send your key from https://platform.newscatcherapi.com "

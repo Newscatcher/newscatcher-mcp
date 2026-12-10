@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-10
+
+### Fixed
+
+- `get_news_monitor`: when a webhook did not accept the latest check's results, it says they are kept and sent again
+  with the next check (no new search, no charge) and that the reason is in the webhook's history on the NewsCatcher
+  Platform. `get_news_monitor_results` says such results show once the webhook accepts them.
+- An unknown or inactive webhook id on a news monitor now points to the NewsCatcher Platform's Webhooks page, not to
+  earlier tool results or the plan.
+- `update_news_monitor(action=resume)` on a monitor that is already active says nothing changed, without calling
+  resume or describing a check.
+- A check still running shows as `running` without counts, not "found None".
+- "Check now" and resume give the cost of one check, without the daily estimate; the articles price reads without
+  nested brackets.
+- An empty news monitor list also shows the plan's limits.
+
 ## [0.6.4] - 2026-12-10
 
 ### Changed
