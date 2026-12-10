@@ -8,6 +8,10 @@
 
 - News monitor cron schedules: `create_news_monitor` and `update_news_monitor` take `cron` (five fields) with `timezone` instead of `every_minutes`, one at a time (both is refused); `timezone` alone moves a cron monitor's zone. A cron monitor reads as its plain words and zone in lists.
 
+### Changed
+
+- Resuming an active news monitor changes nothing and runs no check; the tool text says so.
+
 ## [0.6.1] - 2026-12-10
 
 ### Added
@@ -16,7 +20,7 @@
 
 ## [0.6.0] - 2026-12-09
 
-Needs News API 1.5.0 (the `/monitors` endpoints).
+Needs News API 1.5.1 (the `/monitors` endpoints, with cron schedules and plan limits).
 
 ### Added
 - News monitors: `create_news_monitor`, `get_news_monitor`, `get_news_monitor_results` and `update_news_monitor`. A news

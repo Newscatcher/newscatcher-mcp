@@ -538,7 +538,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         name="update_news_monitor",
         title="Update a news monitor",
         description=(
-            "Change a news monitor: pause it, resume it (runs one billed check right away), check now (an extra billed "
+            "Change a news monitor: pause it, resume a paused one (runs one billed check right away), check now (an extra billed "
             "check every time it is called, so do not repeat it; the schedule stays as it was), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
             "and webhook links go with it). New words start it over: the results kept so far are deleted, and the next check "
             "keeps nothing, sends nothing and is free. webhook_ids replaces the set; an empty list detaches all."
@@ -580,8 +580,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                 )
             if action == "resume":
                 return (
-                    f"Resumed {render_news_monitor(m, running='check running now')}\nResuming runs one check right away "
-                    f"({cost_text(m)}) and then continues on the schedule."
+                    f"Resumed {render_news_monitor(m, running='check running now')}\nResuming a paused monitor runs one check right away "
+                    f"({cost_text(m)}) and then continues on the schedule; resuming an active one changes nothing."
                 )
             return f"Paused {render_news_monitor(m)}"
         body: dict[str, Any] = {}
