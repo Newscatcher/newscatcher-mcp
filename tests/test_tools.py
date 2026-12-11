@@ -926,7 +926,7 @@ async def test_create_articles_monitor_has_no_effort_and_no_search_only_params(s
     text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles"})
     body = h.calls[0].body
     assert "effort" not in body and body["params"] == {"q": "recall"}
-    assert "5 credits per started block of up to 100 new articles (so 1 new article costs 5)" in text
+    assert "5 credits per started block of up to 100 new articles (so 1 new article costs 5; a check sends at most 100" in text
 
 
 async def test_create_news_monitor_is_not_retried_after_a_server_error(setup):
@@ -975,7 +975,7 @@ async def test_get_news_monitor_shows_checks_and_paused_reason(setup):
     paused = {**NEWS_MONITOR, "status": "paused", "paused_reason": "out_of_credits"}
     h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [{"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "found": 50, "new": 4, "delivered": 4, "credits": 1, "error": None}]}} if c.url.split("?")[0].endswith("/runs") else {"json": paused})
     text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
-    assert "out of credits" in text and "found 50, new 4" in text
+    assert "out of credits" in text and "new 4, kept or sent 4" in text and "found" not in text
 
 
 async def test_get_news_monitor_results_groups_by_check(setup):
@@ -991,12 +991,13 @@ async def test_get_news_monitor_results_empty(setup):
     assert "Nothing kept yet" in text
 
 
-async def test_create_news_monitor_backfill_false_makes_the_first_check_silent(setup):
+async def test_create_news_monitor_backfill_defaults_to_now_and_both_are_billed(setup):
     h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
-    text, err = await h.call("create_news_monitor", {"query": "x", "backfill": False})
-    assert not err and h.calls[0].body["backfill"] is False and "only marks what exists as seen (free" in text
-    await h.call("create_news_monitor", {"query": "x"})
-    assert h.calls[1].body["backfill"] is True
+    text, err = await h.call("create_news_monitor", {"query": "x"})
+    assert not err and h.calls[0].body["backfill"] is False and "billed like any check and keeps what matches now" in text
+    assert "Page: https://platform.newscatcherapi.com/newsapi?s=monitors&m=nm1" in text
+    text, _ = await h.call("create_news_monitor", {"query": "x", "backfill": True})
+    assert h.calls[1].body["backfill"] is True and "keeps what matches from the last 2 days" in text
 
 
 async def test_resume_news_monitor_backfill(setup):
@@ -1084,15 +1085,18 @@ async def test_resume_an_articles_monitor_has_no_nested_brackets(setup):
 async def test_get_news_monitor_explains_a_refused_delivery_and_a_running_check(setup):
     runs = [
         {"id": "r2", "started_at": "2026-12-09T10:00:00Z", "status": "running", "found": None, "new": None, "delivered": None, "credits": None},
-        {"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "found": 5, "new": 2, "delivered": 2, "credits": 1},
+        {"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "new": 2, "delivered": 2, "credits": 1},
+        {"id": "r0", "started_at": "2026-12-09T08:00:00Z", "status": "empty", "new": 0, "delivered": 0, "credits": 1},
     ]
     h = setup(lambda c: {"json": {"total": 2, "count": 2, "results": runs}} if c.url.split("?")[0].endswith("/runs") else {"json": NEWS_MONITOR})
     text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
-    assert "None" not in text and "· running" in text and "found 5, new 2" in text and "did not accept" not in text
-    failed = [{"id": "r3", "started_at": "2026-12-09T11:00:00Z", "status": "delivery_failed", "found": 5, "new": 3, "delivered": 0, "credits": 1}]
+    assert "None" not in text and "· running" in text and "new 2, kept or sent 2" in text and "empty · new 0" in text
+    assert "did not reach the webhooks" not in text
+    failed = [{"id": "r3", "started_at": "2026-12-09T11:00:00Z", "status": "delivery_failed", "new": 3, "delivered": 0, "credits": 1, "error": "a webhook answered 500"}]
     h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": failed}} if c.url.split("?")[0].endswith("/runs") else {"json": NEWS_MONITOR})
     text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
-    assert "A webhook did not accept the latest results" in text and "no charge" in text and "NewsCatcher Platform" in text
+    assert "did not reach the webhooks" in text and "a webhook answered 500" in text and "no new search or charge" in text
+    assert "still kept in get_news_monitor_results" in text and "10 failed checks" in text
 
 
 async def test_get_news_monitor_empty_list_shows_the_plan_limits(setup):
@@ -1121,3 +1125,33 @@ async def test_empty_monitor_ids_are_refused_before_any_call(setup):
     for tool, args in (("update_news_monitor", {"monitor_id": "", "action": "resume"}), ("get_news_monitor_results", {"monitor_id": ""})):
         text, err = await h.call(tool, args)
         assert err and not h.calls
+
+
+async def test_shared_news_monitor_says_what_the_share_allows(setup):
+    shared = {**NEWS_MONITOR, "webhook_ids": [], "sharing_info": {"permission": "view", "shared_at": None, "shared_by_user_id": "u1"}}
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [shared]}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "shared with you (view: read only)" in text and "no webhook" not in text
+
+
+async def test_news_monitor_403_keeps_the_api_message_without_the_plan_hint(setup):
+    msg = "This monitor is shared with you with the permission `view`: you cannot change it."
+    h = setup(lambda c: {"status": 403, "json": {"message": msg}})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "action": "pause"})
+    assert err and msg in text and "plan does not include" not in text
+
+
+async def test_no_agent_access_is_not_called_a_plan_limit(setup):
+    h = setup(lambda c: {"status": 403, "json": {"code": "no_agent_access", "message": "This account does not have Agent access."}})
+    text, err = await h.call("get_monitor", {})
+    assert err and "does not have the Agent product" in text and "Pick a smaller option" not in text
+
+
+async def test_news_monitor_plan_line_and_account_show_the_monitor_limits(setup):
+    h = setup(lambda c: {"json": {"total": 0, "count": 0, "results": [], "active_count": 0, "max_active": 10, "min_interval_seconds": 3600, "max_results_per_run": 1000}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "up to 1,000 articles a check" in text
+    sub = {"plan": "platform_free", "credits_balance": 10, "credits_per_search": {}, "articles": {},
+           "monitors": {"max_active": 10, "min_interval_seconds": 3600, "max_results_per_run": 1000, "credits_per_run": {"low": 1, "medium": 5, "high": 10}, "credits_per_articles_page": 5}}
+    text, _ = await setup(lambda c: {"json": sub}).call("get_account", {})
+    assert "News monitors: up to 10 active · checks at most every 60 minutes · search 1/5/10 credits a check" in text

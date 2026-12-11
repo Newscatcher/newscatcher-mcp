@@ -1,6 +1,6 @@
 [project]
 name = "newscatcher-mcp"
-version = "0.6.6"
+version = "0.6.7"
 description = "NewsCatcher MCP server: news search, article counts, stories and the NewsCatcher research agent."
 readme = "README.md"
 license = "MIT"

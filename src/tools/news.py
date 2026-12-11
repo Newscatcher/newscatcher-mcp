@@ -593,12 +593,36 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             f"Daily limit: {s.get('daily_requests_used')}/{s.get('daily_request_limit')}"
             if s.get("daily_request_limit")
             else "No daily request limit.",
+            monitors_line(s.get("monitors")),
             "Research agent runs and monitors are billed from the same balance when they finish (failed runs are free; runs that find nothing are still charged).",
         ]
         return "\n".join(x for x in lines if x)
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def monitors_line(mon: Any) -> str:
+    """The plan's news monitor limits and prices, from the ``monitors`` block of ``/subscription``.
+
+    Args:
+        mon (Any): The block, or None when the API sends none.
+
+    Returns:
+        str: One line, or an empty string.
+    """
+    if not isinstance(mon, dict):
+        return ""
+    cap = mon.get("max_active")
+    parts = [f"up to {cap} active" if isinstance(cap, int) else "no limit on active monitors"]
+    if isinstance(mon.get("min_interval_seconds"), int):
+        parts.append(f"checks at most every {mon['min_interval_seconds'] // 60} minutes")
+    per = mon.get("credits_per_run") or {}
+    if per:
+        parts.append(f"search {per.get('low')}/{per.get('medium')}/{per.get('high')} credits a check (low/medium/high)")
+    if mon.get("credits_per_articles_page") is not None:
+        parts.append(f"articles {mon['credits_per_articles_page']} credits per 100 new")
+    return "News monitors: " + " · ".join(parts)
 
 
 async def fetch_all(call: Call, body: dict[str, Any], max_pages: int) -> dict[str, Any]:
