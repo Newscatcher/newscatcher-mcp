@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-11
+
+### Fixed
+
+- Signed-in connections (OAuth): a tool call could fail at random with "Your NewsCatcher API key could not be looked
+  up right now", and succeed a second later. Each server instance looks the key up on its own and the platform allows
+  about one key reveal a second per user, so parallel sessions were refused. The lookup now retries a refused (429),
+  failed (5xx) or unreachable call up to 5 times with jittered backoff (following a short `Retry-After`), and keeps
+  the key until the access token expires (at most an hour) instead of 5 minutes, so it runs far less often.
+
 ## [0.6.7] - 2026-12-11
 
 Follows the News API's final 1.5.1 monitors.
