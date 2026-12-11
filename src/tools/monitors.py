@@ -165,7 +165,8 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "(2) companies or company_list_id: new stories about those companies, optionally only those matching query "
             '(e.g. "funding, M&A, executive changes"); '
             "the default schedule is daily 09:00 UTC. Read deliveries with get_monitor_updates. Monitors are billed per run "
-            "or per company update (see the pricing docs), even when a run finds nothing new; failed runs are free."
+            "or per company update (see the pricing docs), even when a run finds nothing new; failed runs are free. "
+            "To keep a news search or article query updated, use create_news_monitor instead."
         ),
         toolset="monitors",
         api="agent",
@@ -232,7 +233,8 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Get monitors",
         description=(
             "Show one monitor (settings, schedule, state and its recent runs), or with no monitor_id, all your monitors; "
-            "search finds them by name or topic. Free."
+            "search finds them by name or topic. Free. These are company and dataset monitors; news monitors are shown by "
+            "get_news_monitor."
         ),
         toolset="monitors",
         api="agent",
@@ -290,7 +292,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "What a monitor delivered: the new (or grown) rows or stories of its latest run, or of a given run_id, each "
             "marked new or update. "
             "feed=true instead pages through everything the monitor has: a company monitor's story feed (from where it "
-            "starts; `days` narrows it), a dataset monitor's rows. Free."
+            "starts; `days` narrows it), a dataset monitor's rows. Free. For a news monitor use get_news_monitor_results."
         ),
         toolset="monitors",
         api="agent",
@@ -298,7 +300,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def get_monitor_updates(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The monitor.")],
         run_id: Annotated[str | None, Field(description="A specific monitor run (default: the latest).")] = None,
         feed: Annotated[bool, Field(description="Every story or row the monitor has, newest first, instead of one run's delivery.")] = False,
         days: Annotated[
@@ -388,7 +390,8 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Update a monitor",
         description=(
             "Change a monitor: pause or resume it, run it now, edit its name, schedule, query or companies, or delete it. "
-            "Resume with fill_gap=true (default) to also deliver what it missed while paused (up to 30 days)."
+            "Resume with fill_gap=true (default) to also deliver what it missed while paused (up to 30 days). Company and "
+            "dataset monitors only; a news monitor is changed with update_news_monitor."
         ),
         toolset="monitors",
         api="agent",
@@ -396,7 +399,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
     )
     async def update_monitor(
         call: Call,
-        monitor_id: Annotated[str, Field(description="The monitor.")],
+        monitor_id: Annotated[str, Field(min_length=1, description="The monitor.")],
         action: Annotated[
             Literal["edit", "pause", "resume", "run_now", "delete"], Field(description="What to do (default edit).")
         ] = "edit",

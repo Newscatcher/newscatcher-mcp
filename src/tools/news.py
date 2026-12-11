@@ -119,8 +119,10 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             str | None,
             Field(
                 description=(
-                    'How far back from now: e.g. "2h", "1d", "7d" (default), up to "30d" (longer windows are cut to 30 '
-                    "days; use list_articles for older news)."
+                    'How far back from now: e.g. "2h", "1d", "7d", up to "30d" (longer windows are cut to 30 days; use '
+                    "list_articles for older news). Leave it empty when the query names its dates in words (\"this week\", "
+                    '"yesterday", "since March"): the search reads them, and a window given here overrides them. '
+                    "Default: the dates in the query, else 7 days."
                 )
             ),
         ] = None,
@@ -129,7 +131,8 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             Field(
                 description=(
                     "Ranking effort and price: low (1 credit, ~4 s), medium (default, 5 credits, ~8 s, reranked), high "
-                    "(10 credits, ~25 s, LLM-judged, merges duplicate stories)."
+                    "(10 credits, ~20 s, LLM-graded: returns only the stories that match, so it can return fewer than "
+                    "limit; merges duplicate stories)."
                 )
             ),
         ] = "medium",
@@ -180,7 +183,7 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
         data = await call.client.post("news", "/search", body)
         if format == "json":
             return to_json({**data, **({"note": note} if note else {})})
-        return (f"{note}\n" if note else "") + render_search(data, query)
+        return (f"{note}\n" if note else "") + render_search(data, query, limit)
 
     # ------------------------------------------------------------------ list_articles
     @register(
@@ -590,12 +593,36 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             f"Daily limit: {s.get('daily_requests_used')}/{s.get('daily_request_limit')}"
             if s.get("daily_request_limit")
             else "No daily request limit.",
+            monitors_line(s.get("monitors")),
             "Research agent runs and monitors are billed from the same balance when they finish (failed runs are free; runs that find nothing are still charged).",
         ]
         return "\n".join(x for x in lines if x)
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def monitors_line(mon: Any) -> str:
+    """The plan's news monitor limits and prices, from the ``monitors`` block of ``/subscription``.
+
+    Args:
+        mon (Any): The block, or None when the API sends none.
+
+    Returns:
+        str: One line, or an empty string.
+    """
+    if not isinstance(mon, dict):
+        return ""
+    cap = mon.get("max_active")
+    parts = [f"up to {cap} active" if isinstance(cap, int) else "no limit on active monitors"]
+    if isinstance(mon.get("min_interval_seconds"), int):
+        parts.append(f"checks at most every {mon['min_interval_seconds'] // 60} minutes")
+    per = mon.get("credits_per_run") or {}
+    if per:
+        parts.append(f"search {per.get('low')}/{per.get('medium')}/{per.get('high')} credits a check (low/medium/high)")
+    if mon.get("credits_per_articles_page") is not None:
+        parts.append(f"articles {mon['credits_per_articles_page']} credits per 100 new")
+    return "News monitors: " + " · ".join(parts)
 
 
 async def fetch_all(call: Call, body: dict[str, Any], max_pages: int) -> dict[str, Any]:
@@ -734,28 +761,38 @@ async def tally_articles(call: Call, query: str, dims_in: list[str], tally_pages
     return f"{head}\n" + "\n".join(sections) + f"\n{plural(got['calls'], 'call')} × 5 credits."
 
 
-def render_search(d: dict[str, Any], query: str) -> str:
+def render_search(d: dict[str, Any], query: str, limit: int | None = None) -> str:
     """Render search_news results.
+
+    The window is shown as the dates searched, not as "last N": a date filter read from the query ("yesterday",
+    "in March") can end before now.
 
     Args:
         d (dict[str, Any]): /search response.
         query (str): The query.
+        limit (int | None): The limit asked for, to explain a short high-effort answer.
 
     Returns:
         str: The text.
     """
     w = d.get("window") or {}
+    high = d.get("effort") == "high"
     head = (
         f'"{query}" · effort {d.get("effort")} · '
         + ("newest first · " if d.get("sort_by") and d.get("sort_by") != "relevancy" else "")
-        + f"last {w.get('search_window') or '7d'} ({when(w.get('from'))} → {when(w.get('to'))})"
+        + f"{when(w.get('from'))} → {when(w.get('to'))}"
+        + (f" ({w['search_window']})" if w.get("search_window") else "")
         + f" · {plural(int(d.get('count') or 0), 'result')}"
         + (f" · excluded: {', '.join(d['excluded'])}" if d.get("excluded") else "")
         + (" · window cut to the plan's history" if w.get("clamped") else "")
     )
     results = d.get("results") or []
     if not results:
+        if high:
+            return f"{head}\nNo story matched closely enough at high effort. Try effort=medium, a wider window or other words."
         return f"{head}\nNo matching news. Try a wider window, fewer filters, other words, or list_articles for exact keyword matching."
+    if high and limit and len(results) < limit:
+        head += f"\nHigh effort returns only the stories that match: {len(results)} of the {limit} asked for, not an error."
     items: list[str] = []
     for i, r in enumerate(results):
         title = _title(r)

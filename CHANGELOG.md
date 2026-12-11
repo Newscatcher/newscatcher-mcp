@@ -2,6 +2,119 @@
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-11
+
+Follows the News API's final 1.5.1 monitors.
+
+### Changed
+
+- `create_news_monitor`: `backfill` defaults to `false`, as in the API. The first check is billed either way: `false`
+  keeps what matches now (an articles monitor: one page), `true` the last 2 days. An articles monitor sends at most 100
+  articles a check by default (at most 5 credits), not 10,000.
+- Checks no longer show `found` (the API dropped it): a check shows `new` and `kept or sent`. Only a check with no
+  status yet shows as `running`.
+- A refused delivery: what a check found is kept in `get_news_monitor_results` whatever the webhook does, and a
+  refused batch is sent again a few times before the next check, free; the monitor pauses after 10 failed checks in a
+  row. `get_news_monitor` says so under the check's own reason.
+- A monitor shared with the user shows as `shared with you (view|edit …)` instead of "no webhook".
+- `get_news_monitor` and the create answer link the monitor's page on the NewsCatcher Platform. The plan line adds the
+  most articles an articles monitor may send a check; `get_account` shows the plan's news monitor limits and prices.
+
+### Fixed
+
+- A News API 403 about a monitor (the active-monitor limit, a share's permission, creator-only actions) no longer gets
+  the "plan does not include this" hint.
+- Agent API `403 no_agent_access` says the account does not have the Agent product (and that the news tools still
+  work), instead of suggesting a smaller option.
+
+## [0.6.6] - 2026-12-10
+
+### Fixed
+
+- `update_news_monitor(action=run_now)` within a minute of the monitor's last check: the API's 429 is no longer
+  retried (retrying inside one call cannot outwait it, and took about 30 s), and the answer names the API's wait and
+  says no check was started or charged.
+- An empty `monitor_id` on `update_news_monitor`, `get_news_monitor_results` and the two monitor tools that require
+  one is refused before any request, instead of reaching the API.
+
+## [0.6.5] - 2026-12-10
+
+### Fixed
+
+- `get_news_monitor`: when a webhook did not accept the latest check's results, it says they are kept and sent again
+  with the next check (no new search, no charge) and that the reason is in the webhook's history on the NewsCatcher
+  Platform. `get_news_monitor_results` says such results show once the webhook accepts them.
+- An unknown or inactive webhook id on a news monitor now points to the NewsCatcher Platform's Webhooks page, not to
+  earlier tool results or the plan.
+- `update_news_monitor(action=resume)` on a monitor that is already active says nothing changed, without calling
+  resume or describing a check.
+- A check still running shows as `running` without counts, not "found None".
+- "Check now" and resume give the cost of one check, without the daily estimate; the articles price reads without
+  nested brackets.
+- An empty news monitor list also shows the plan's limits.
+
+## [0.6.4] - 2026-12-10
+
+### Changed
+
+- Webhooks: the server instructions, both `webhook_ids` descriptions and the README say that webhooks are made only on
+  the NewsCatcher Platform's Webhooks page and that no tool creates or lists them, so the agent asks the user for the
+  ids. The instructions and README now name `create_news_monitor` with the other tools that take webhooks.
+
+## [0.6.3] - 2026-12-10
+
+### Added
+
+- `backfill` on `create_news_monitor` and on `update_news_monitor(action=resume)`: `false` makes the check that runs at
+  once only mark what exists as seen (nothing sent, kept or charged), so only later news is kept. The create text says
+  a first article check can take up to 10,000 articles if the plan allows (about 500 credits).
+
+### Removed
+
+- `uv.lock`, added by mistake.
+
+## [0.6.2] - 2026-12-10
+
+### Added
+
+- News monitor cron schedules: `create_news_monitor` and `update_news_monitor` take `cron` (five fields) with `timezone` instead of `every_minutes`, one at a time (both is refused); `timezone` alone moves a cron monitor's zone. A cron monitor reads as its plain words and zone in lists.
+
+### Changed
+
+- Resuming an active news monitor changes nothing and runs no check; the tool text says so.
+
+## [0.6.1] - 2026-12-10
+
+### Added
+
+- News monitor plan limits (2026-12-10): `get_news_monitor` ends its list with the plan's active monitors of the most allowed and the shortest check interval; `create_news_monitor` and `every_minutes` say the limits (Free 10 active and 60 minutes, others 100 and 10). A refusal is passed on with the API's reason.
+
+## [0.6.0] - 2026-12-09
+
+Needs News API 1.5.1 (the `/monitors` endpoints, with cron schedules and plan limits).
+
+### Added
+- News monitors: `create_news_monitor`, `get_news_monitor`, `get_news_monitor_results` and `update_news_monitor`. A news
+  monitor saves a `search_news` or `list_articles` query, runs it on a schedule (10 minutes to 15 days) and keeps only
+  the new results (the last 100), which `get_news_monitor_results` reads. Webhooks are optional. `update_news_monitor`
+  pauses, resumes, checks now, edits (name, words, schedule, effort, webhooks) or deletes. Creating, checking now,
+  pausing and resuming are never retried after a failure, because a retry could be billed twice.
+- Costs as the API bills them: a search monitor pays for every check, also one that finds nothing new (but not the silent
+  check after its words change, which the API now makes free); an article monitor pays 5 credits per started block of up to 100 new articles, and a
+  check with nothing new is free.
+- `get_news_monitor(search=…)` reads every page of monitors before filtering by name or words.
+
+## [0.5.2] - 2026-12-09
+
+### Changed
+- `search_news` follows the News API's `/search` 1.4.0:
+  - `window` says to stay empty when the query names its dates in words ("this week", "yesterday", "since March"):
+    the search reads them, and an explicit window overrides them. The server instructions say the same.
+  - `effort=high` is described as about 20 s and returning only the stories that match, so it can return fewer than
+    `limit`. A short high-effort answer says so (not an error); an empty one suggests `effort=medium`.
+  - The result header shows the dates searched (`from → to (7d)`) instead of "last 7d": a window read from the query
+    can end before now.
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed

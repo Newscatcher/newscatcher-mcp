@@ -99,6 +99,7 @@ end-to-end eval (37 of the 39 critical-skill test prompts at 4+ of 5 with Claude
 | research | `resend_results` | Send a run's or monitor run's results to its webhooks again | free |
 | lists | `save_company_list` / `get_company_list` / `edit_company_list` | Reusable company lists | free |
 | monitors | `create_monitor` / `get_monitor` / `get_monitor_updates` / `update_monitor` | Scheduled updates, only what is new | per run / per company |
+| monitors | `create_news_monitor` / `get_news_monitor` / `get_news_monitor_results` / `update_news_monitor` | A saved news query on a schedule; keeps only what is new (the last 100) | per check (1, 5 or 10 credits for search; 5 per started block of up to 100 new articles) |
 
 Also: two guide resources (`newscatcher://guides/query-syntax`, `newscatcher://guides/research-agent`) and three
 prompts (`news_briefing`, `company_watch`, `event_dataset`).
@@ -109,8 +110,9 @@ instructions tell models so; some skills mention them for local setups.
 `get_research` also takes `exclude_rows` (leave out rows after checking; counts cover the kept rows) and
 `sort` (`newest`, `oldest`, `importance`).
 
-Webhooks: `start_research` and `create_monitor` take `webhook_ids` (from the NewsCatcher Platform's Webhooks page) to
-send results there; `keep_updated` monitors get the run's webhooks.
+Webhooks: `start_research`, `create_monitor` and `create_news_monitor` take `webhook_ids` to send results there;
+`keep_updated` monitors get the run's webhooks. Webhooks are created only on the NewsCatcher Platform's Webhooks page:
+the MCP server cannot create or list them, so the user gives the ids.
 
 ## Example
 

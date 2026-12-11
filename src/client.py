@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import re
 import time
 from typing import Any, Literal
 
@@ -37,6 +38,8 @@ MAY_HAVE_GONE_THROUGH = (
 
 # 429s that are not rate limits: retrying cannot succeed (a resend is allowed once a minute per webhook).
 NO_RETRY_CODES = {"resend_too_soon"}
+# The News API's 429 for a news monitor check started within a minute of the last one (no Retry-After header).
+RUN_TOO_SOON = "run started less than"
 
 # Advice for Agent API error codes whose status alone would be explained wrongly (a 403 that is not about the plan,
 # a 409 that is not about a run still going).
@@ -48,6 +51,10 @@ CODE_HINTS = {
     ),
     "too_many_webhooks": "Too many webhooks for one run or monitor on this workspace: send fewer. Nothing was created or charged.",
     "not_allowed": "Not allowed: only the owner of this run or monitor can do this.",
+    "no_agent_access": (
+        "This account does not have the Agent product, so research runs, company lists and company or dataset monitors "
+        "are not available; a smaller option will not help. The news tools (search, articles, news monitors) still work."
+    ),
     "webhook_not_attached": "That webhook is not attached to this run or monitor: leave webhook_id out to send to the attached ones.",
     "no_webhooks": "No webhooks are attached. Attach them in the NewsCatcher Platform, or start the run with webhook_ids.",
     "nothing_to_send": "Nothing to send: the run failed or was cancelled, or no monitor run found anything new.",
@@ -113,6 +120,11 @@ def error_hint(err: ApiError, api: Api) -> str:
         return ""  # the message already says what to do
     if err.code in CODE_HINTS:
         return CODE_HINTS[err.code]
+    if api == "news" and err.status in (403, 404) and "webhook" in err.message.lower():
+        return (
+            "Check the webhook ids on the NewsCatcher Platform's Webhooks page (only active ones of this workspace "
+            "work), or ask the user; never invent one. Nothing was created or changed."
+        )
     if err.status == 401:
         return (
             "The NewsCatcher API key is missing or invalid. Send your key from https://platform.newscatcherapi.com "
@@ -123,6 +135,8 @@ def error_hint(err: ApiError, api: Api) -> str:
     if err.status == 403:
         if "another newscatcher product" in err.message.lower():
             return ""  # a key for another product, not a plan limit: the message already says what to do
+        if api == "news" and "monitor" in err.message.lower():
+            return ""  # a monitor limit, a share's permission or the creator-only rule: the message says what to do
         if api == "news":
             return (
                 "The plan does not include this (for example a larger limit/page_size or an Enterprise field). "
@@ -134,9 +148,17 @@ def error_hint(err: ApiError, api: Api) -> str:
     if err.status == 408:
         return "The search ran out of time. Narrow the window, lower page_size or simplify the query, then retry."
     if err.status == 409:
+        if "paused" in err.message.lower():
+            return "The monitor is paused. Resume it first, then ask again."
         return "Not ready yet (the run is still going). Wait, then ask again."
     if err.status == 422:
         return "A parameter is invalid. Fix it as the message says; do not retry unchanged."
+    if err.status == 429 and RUN_TOO_SOON in err.message.lower():
+        wait = f"{err.retry_after_s:g} s" if err.retry_after_s is not None else "a minute"
+        return (
+            f"A check of this monitor started less than a minute ago, so none was started or charged. Wait {wait}, then "
+            "check now again only if still needed; get_news_monitor shows that check."
+        )
     if err.status == 429:
         wait = err.retry_after_s if err.retry_after_s is not None else 2
         return f"Rate limited. Wait {wait:g} s and retry."
@@ -346,7 +368,11 @@ class NewsCatcherClient:
             message, code = _error_message(res)
             # 429s come from the organisation-wide rate limit, which other clients on the same key share.
             max_attempts = 6 if res.status_code == 429 else 3
-            retryable = res.status_code in RETRYABLE and code not in NO_RETRY_CODES
+            # A monitor's own once-a-minute limit on starting a check: retrying inside one call cannot outwait it.
+            run_too_soon = res.status_code == 429 and RUN_TOO_SOON in message.lower()
+            if run_too_soon and retry_after_s is None:
+                retry_after_s = _wait_in_message(message)
+            retryable = res.status_code in RETRYABLE and code not in NO_RETRY_CODES and not run_too_soon
             if retryable and attempt < max_attempts and (idempotent or res.status_code == 429):
                 if res.status_code == 429:
                     base = max(retry_after_s or 1, 1) * 2 ** (attempt - 1)
@@ -464,6 +490,19 @@ class NewsCatcherClient:
             Any: Parsed body.
         """
         return await self.request(api, "DELETE", path)
+
+
+def _wait_in_message(message: str) -> float | None:
+    """The wait an error message names, as in "try again in 7 seconds".
+
+    Args:
+        message (str): The API's message.
+
+    Returns:
+        float | None: Seconds, or None when the message names none.
+    """
+    found = re.search(r"in (\d+(?:\.\d+)?) seconds?", message)
+    return float(found.group(1)) if found else None
 
 
 def _retry_after(raw: str | None) -> float | None:
