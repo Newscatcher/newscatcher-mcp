@@ -18,8 +18,9 @@ as plain strings: a trailing slash on an origin makes clients request ``//.well-
 The access token names a person; the APIs want a workspace's API key. The platform API resolves the token the way
 the platform app does: list the user's workspaces, pick the default one, list its keys, reveal the Default API Key.
 That call also validates the token (the platform API rejects a bad, expired or revoked one), so this server holds no
-signing secret and verifies nothing itself. The key is cached in memory for a few minutes per token, keyed by the
-token's SHA-256; neither the token nor the key is ever logged.
+signing secret and verifies nothing itself. The key is cached in memory until the token expires (at most an hour),
+keyed by the token's SHA-256; neither the token nor the key is ever logged. A refused or failed lookup call is retried
+with backoff, since each server instance looks up on its own and the platform allows about one key reveal a second.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import random
 import time
 from typing import Any
 
@@ -44,7 +46,11 @@ logger = setup_logging(__name__)
 MCP_PATH = "/mcp"
 REGISTER_PATH = "/oauth/register"
 PLATFORM_URL = "https://platform.newscatcherapi.com"
-KEY_TTL_S = 300.0
+KEY_TTL_S = 300.0  # for a token without `exp`
+MAX_KEY_TTL_S = 3600.0
+LOOKUP_ATTEMPTS = 5
+MAX_BACKOFF_S = 3.0
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 METADATA_TTL_S = 600.0
 MAX_CACHED_KEYS = 1024
 MAX_REGISTRATION_BYTES = 65_536
@@ -171,6 +177,42 @@ def pick_default_key(keys: list[dict[str, Any]]) -> dict[str, Any] | None:
     return named or min(enabled, key=lambda k: str(k.get("created_at") or ""), default=None)
 
 
+def _backoff(attempt: int, retry_after: str | None) -> float:
+    """Seconds to wait before the next platform call: the server's Retry-After if short, else a jittered backoff.
+
+    Args:
+        attempt (int): Attempt just made, from 0.
+        retry_after (str | None): The Retry-After header, if any.
+
+    Returns:
+        float: Seconds.
+    """
+    try:
+        asked = float(retry_after) if retry_after else None
+    except ValueError:
+        asked = None
+    base = asked if asked is not None and 0 <= asked <= MAX_BACKOFF_S else 0.6 * 2**attempt
+    return min(base, MAX_BACKOFF_S) + random.uniform(0, 0.5)
+
+
+def _key_ttl(token: str) -> float:
+    """How long a looked-up key may serve this token: until the token expires, at most an hour.
+
+    The token was just accepted by the platform, so its ``exp`` is genuine. Keeping the key for the token's life means
+    one lookup per token per server instance, instead of one every few minutes.
+
+    Args:
+        token (str): The access token.
+
+    Returns:
+        float: Seconds (0 when already expired).
+    """
+    exp = _claims(token).get("exp")
+    if not isinstance(exp, (int, float)):
+        return KEY_TTL_S
+    return max(0.0, min(float(exp) - time.time(), MAX_KEY_TTL_S))
+
+
 async def _gateway(client: httpx.AsyncClient, method: str, path: str, headers: dict[str, str], body: Any = None) -> Any:
     """Call the platform API and return its JSON, mapping failures to TokenRejected / SignInError.
 
@@ -188,15 +230,22 @@ async def _gateway(client: httpx.AsyncClient, method: str, path: str, headers: d
         TokenRejected: On 401.
         SignInError: On any other failure.
     """
-    for attempt in range(2):
+    # Every call here only reads, so a refused or failed one is safe to repeat. The reveal endpoint allows about one
+    # call a second per user, and server instances do not share their cache: under parallel use several instances
+    # look up the same user at once, so a 429 is expected and waited out, with jitter so they do not collide again.
+    for attempt in range(LOOKUP_ATTEMPTS):
+        last = attempt == LOOKUP_ATTEMPTS - 1
         try:
             response = await client.request(method, path, headers=headers, json=body)
         except httpx.HTTPError as err:
-            logger.warning("Platform API unreachable", extra={"path": path, "error": type(err).__name__})
-            raise SignInError("The NewsCatcher platform could not be reached to look up your API key. Try again.") from err
-        # The reveal endpoint allows about one call a second per user: wait once, then give up.
-        if response.status_code == 429 and attempt == 0:
-            await _sleep(1.1)
+            logger.warning("Platform API unreachable", extra={"path": path, "error": type(err).__name__, "attempt": attempt + 1})
+            if last:
+                raise SignInError("The NewsCatcher platform could not be reached to look up your API key. Try again.") from err
+            await _sleep(_backoff(attempt, None))
+            continue
+        if response.status_code in RETRY_STATUSES and not last:
+            logger.info("Platform API asked to retry the key lookup", extra={"path": path, "status": response.status_code, "attempt": attempt + 1})
+            await _sleep(_backoff(attempt, response.headers.get("retry-after")))
             continue
         break
     if response.status_code == 401:
@@ -291,10 +340,13 @@ async def key_for_token(oauth: OAuthConfig, token: str) -> str:
         _inflight[digest] = pending
         pending.add_done_callback(lambda _: _inflight.pop(digest, None))
     key = await asyncio.shield(pending)
+    ttl = _key_ttl(token)
+    if ttl <= 0:
+        return key
     if len(_keys) >= MAX_CACHED_KEYS:
         for stale in [d for d, (_, exp) in _keys.items() if exp <= now] or list(_keys)[: MAX_CACHED_KEYS // 4]:
             _keys.pop(stale, None)
-    _keys[digest] = (key, now + KEY_TTL_S)
+    _keys[digest] = (key, now + ttl)
     return key
 
 

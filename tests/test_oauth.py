@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import time
 
 import httpx
 import pytest
@@ -203,14 +204,71 @@ def test_concurrent_requests_share_one_lookup(signin_env, respx_mock):
     assert len(platform) == 3
 
 
-def test_reveal_rate_limit_is_waited_out_once(signin_env, respx_mock):
-    replies = iter([httpx.Response(429), httpx.Response(200, json={"api_key": "k"})])
-    respx.get(f"{PLATFORM}/user/organizations").respond(200, json={"organizations": [{"organization_id": "o"}]})
+def mock_lookup(reveal_replies, orgs_replies=None):
+    """Mock the three lookup calls; reveal (and optionally organizations) answer from the given lists in turn."""
+    orgs_ok = httpx.Response(200, json={"organizations": [{"organization_id": "o"}]})
+    respx.get(f"{PLATFORM}/user/organizations").mock(side_effect=(orgs_replies or []) + [orgs_ok])
     respx.get(f"{PLATFORM}/user/api_key/list").respond(
         200, json={"api_keys": [{"api_key_id": 1, "api_key_status": "enabled", "created_at": "x"}]}
     )
-    respx.post(f"{PLATFORM}/user/api_key/reveal").mock(side_effect=lambda _: next(replies))
+    replies = iter(reveal_replies)
+    return respx.post(f"{PLATFORM}/user/api_key/reveal").mock(side_effect=lambda _: next(replies))
+
+
+def test_reveal_rate_limit_is_waited_out_even_when_instances_collide(signin_env, respx_mock):
+    # Parallel sessions on several server instances: the reveal is refused a few times in a row.
+    reveal = mock_lookup([httpx.Response(429)] * 3 + [httpx.Response(200, json={"api_key": "k"})])
     assert asyncio.run(oauth.key_for_token(load_config().oauth, jwt())) == "k"
+    assert reveal.call_count == 4
+
+
+def test_platform_hiccups_and_network_errors_are_retried(signin_env, respx_mock):
+    mock_lookup(
+        [httpx.Response(200, json={"api_key": "k"})],
+        orgs_replies=[httpx.Response(502), httpx.ConnectError("down")],
+    )
+    assert asyncio.run(oauth.key_for_token(load_config().oauth, jwt())) == "k"
+
+
+def test_lookup_gives_up_after_its_attempts(signin_env, respx_mock):
+    reveal = mock_lookup([httpx.Response(429)] * oauth.LOOKUP_ATTEMPTS)
+    with pytest.raises(oauth.SignInError, match="could not be looked up right now"):
+        asyncio.run(oauth.key_for_token(load_config().oauth, jwt()))
+    assert reveal.call_count == oauth.LOOKUP_ATTEMPTS
+
+
+def test_a_refusal_that_is_not_transient_is_not_retried(signin_env, respx_mock):
+    reveal = mock_lookup([httpx.Response(403)])
+    with pytest.raises(oauth.SignInError):
+        asyncio.run(oauth.key_for_token(load_config().oauth, jwt()))
+    assert reveal.call_count == 1
+
+
+def test_backoff_follows_a_short_retry_after_and_caps_a_long_one():
+    assert 2.0 <= oauth._backoff(0, "2") <= 2.5
+    assert oauth._backoff(0, "120") <= 0.6 + 0.5
+    assert oauth._backoff(10, None) <= oauth.MAX_BACKOFF_S + 0.5
+
+
+def test_key_is_kept_for_the_tokens_life(signin_env, respx_mock):
+    platform = mock_platform()
+    cfg = load_config().oauth
+    now = time.time()
+    assert 1790 <= oauth._key_ttl(jwt_exp(now + 1800)) <= 1800
+    assert oauth._key_ttl(jwt_exp(now + 86_400)) == oauth.MAX_KEY_TTL_S
+    assert oauth._key_ttl(jwt()) == oauth.KEY_TTL_S  # no exp
+    expired = jwt_exp(now - 1)
+    assert asyncio.run(oauth.key_for_token(cfg, expired)) == "key-2"
+    assert oauth._keys == {} and len(platform) == 3  # an expired token's key is never cached
+
+
+def jwt_exp(exp: float) -> str:
+    """A JWT-shaped token with an ``exp`` claim."""
+
+    def part(obj: dict) -> str:
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+    return f"{part({'alg': 'HS256'})}.{part({'sub': 'u', 'exp': int(exp)})}.sig"
 
 
 def test_pickers_mirror_the_platform_app():
