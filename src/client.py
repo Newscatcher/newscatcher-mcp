@@ -51,6 +51,10 @@ CODE_HINTS = {
     ),
     "too_many_webhooks": "Too many webhooks for one run or monitor on this workspace: send fewer. Nothing was created or charged.",
     "not_allowed": "Not allowed: only the owner of this run or monitor can do this.",
+    "no_agent_access": (
+        "This account does not have the Agent product, so research runs, company lists and company or dataset monitors "
+        "are not available; a smaller option will not help. The news tools (search, articles, news monitors) still work."
+    ),
     "webhook_not_attached": "That webhook is not attached to this run or monitor: leave webhook_id out to send to the attached ones.",
     "no_webhooks": "No webhooks are attached. Attach them in the NewsCatcher Platform, or start the run with webhook_ids.",
     "nothing_to_send": "Nothing to send: the run failed or was cancelled, or no monitor run found anything new.",
@@ -131,6 +135,8 @@ def error_hint(err: ApiError, api: Api) -> str:
     if err.status == 403:
         if "another newscatcher product" in err.message.lower():
             return ""  # a key for another product, not a plan limit: the message already says what to do
+        if api == "news" and "monitor" in err.message.lower():
+            return ""  # a monitor limit, a share's permission or the creator-only rule: the message says what to do
         if api == "news":
             return (
                 "The plan does not include this (for example a larger limit/page_size or an Enterprise field). "

@@ -13,6 +13,7 @@ from pydantic import Field
 
 from src.client import ApiError
 from src.config import Config
+from src.oauth import PLATFORM_URL
 from src.formatting import clip, plural, to_json, when
 from src.tools.common import Call, UserError, register
 from src.tools.params import (
@@ -144,11 +145,26 @@ def cost_text(m: dict[str, Any]) -> str:
         str: The sentence.
     """
     if m.get("endpoint") == "articles":
-        return "5 credits per started block of up to 100 new articles (so 1 new article costs 5); a check that finds nothing new is free"
+        return (
+            "5 credits per started block of up to 100 new articles (so 1 new article costs 5; a check sends at most 100 "
+            "by default, so at most 5 credits); a check that finds nothing new is free"
+        )
     credits = RUN_CREDITS.get(str(m.get("effort") or "medium"), 5)
     seconds = m.get("interval_seconds")
     per_day = f", about {plural(round(86400 / seconds * credits), 'credit')} a day" if isinstance(seconds, int) and 0 < seconds < 86400 else ""
     return f"{plural(credits, 'credit')} a check{per_day}, even when nothing is new"
+
+
+def page_url(monitor_id: Any) -> str:
+    """The monitor's page on the NewsCatcher Platform.
+
+    Args:
+        monitor_id (Any): The monitor's id.
+
+    Returns:
+        str: The URL.
+    """
+    return f"{PLATFORM_URL}/newsapi?s=monitors&m={quote(str(monitor_id), safe='')}"
 
 
 def check_cost(m: dict[str, Any]) -> str:
@@ -185,6 +201,10 @@ def render_news_monitor(m: dict[str, Any], *, running: str | None = None) -> str
         state = f"next check {when(m.get('next_run_at'))}"
     hooks = len(m.get("webhook_ids") or [])
     sends = plural(hooks, "webhook") if hooks else "no webhook (results are kept)"
+    share = m.get("sharing_info") or {}
+    if share:
+        # Someone a monitor is shared with does not see its webhooks, and may only read it (view) or also change it (edit).
+        sends = f"shared with you ({share.get('permission') or 'view'}: {'read only' if share.get('permission') in (None, 'view') else 'you can change it, not delete it or its webhooks'})"
     return (
         f"{m.get('id')} · \"{clip(m.get('name'), 80)}\" · news monitor, {kind} · \"{clip(params.get('q') or '', 100)}\" · "
         f"{str(m.get('schedule_human_readable') or m['cron']) + ' (' + str(m.get('timezone') or 'UTC') + ')' if m.get('cron') else every_text(m.get('interval_seconds'))} · {state} · {sends}"
@@ -201,11 +221,11 @@ def render_run(r: dict[str, Any]) -> str:
         str: The line.
     """
     status = r.get("status") or "running"
-    if status == "running" or r.get("found") is None:
-        return f"- {r.get('id')} · {when(r.get('started_at'))} · {status}"
+    if status == "running":
+        return f"- {r.get('id')} · {when(r.get('started_at'))} · running"
     return (
-        f"- {r.get('id')} · {when(r.get('started_at'))} · {status} · found {r.get('found', 0)}, "
-        f"new {r.get('new', 0)}, kept or sent {r.get('delivered', 0)} · {plural(int(r.get('credits') or 0), 'credit')}"
+        f"- {r.get('id')} · {when(r.get('started_at'))} · {status} · new {r.get('new') or 0}, "
+        f"kept or sent {r.get('delivered') or 0} · {plural(int(r.get('credits') or 0), 'credit')}"
         + (f" · {clip(r['error'], 120)}" if r.get("error") else "")
     )
 
@@ -241,10 +261,7 @@ def render_results(data: dict[str, Any], limit: int) -> str:
     """
     checks = (data or {}).get("checks") or []
     if not checks:
-        return (
-            "Nothing kept yet. Results show here once a check finds something new; results waiting for a webhook that "
-            "refused them show once it accepts them."
-        )
+        return "Nothing kept yet. Results show here once a check finds something new."
     head = f"{plural(int(data.get('items_total') or 0), 'result')} kept, the last 100 at most, by check, latest first."
     out, shown = [head], 0
     for i, c in enumerate(checks):
@@ -346,6 +363,8 @@ def plan_line(data: dict[str, Any] | None) -> str:
         parts.append(f"{d['active_count']} of {cap} active monitors" if isinstance(cap, int) else f"{d['active_count']} active monitors")
     if isinstance(d.get("min_interval_seconds"), int):
         parts.append(f"the shortest schedule is {every_text(d['min_interval_seconds'])}")
+    if isinstance(d.get("max_results_per_run"), int):
+        parts.append(f"an articles monitor sends up to {d['max_results_per_run']:,} articles a check at most (100 by default)")
     return f"\nPlan: {'; '.join(parts)}." if parts else ""
 
 
@@ -367,11 +386,11 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "search_news query (endpoint=search: ranked stories, effort low/medium/high at 1/5/10 credits a check) or a "
             "saved list_articles query (endpoint=articles: every matching article, 5 credits per started block of up to 100 "
             "new articles). "
-            "A check is billed even when nothing is new (search); the first one runs now and takes the last 2 days "
-            "(articles: up to 10,000 if the plan allows, about 500 credits), or with backfill=false only marks what exists "
-            "as seen, free. "
+            "A check is billed even when nothing is new (search). The first check runs now and is billed like any check: "
+            "it sends what matches now (articles: one page, at most 100), or with backfill=true the last 2 days (articles: "
+            "up to 100). "
             "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
-            "is optional and sends each check's new results to the user's webhooks as plain JSON. A plan allows a number of "
+            "is optional and sends each check's new results to the user's webhooks. A plan allows a number of "
             "active monitors (Free 10, others 100; paused ones do not count): creating or resuming past it is refused with the "
             "reason, so pause or delete one first. For a watchlist of "
             "companies or a research dataset use create_monitor instead; the monitor tools without \"news\" in the name "
@@ -421,11 +440,11 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             bool,
             Field(
                 description=(
-                    "First check: true (default) takes what matches from the last 2 days, billed. false: it only marks "
-                    "what exists as seen, sends and charges nothing; only later news is kept."
+                    "First check, billed either way: false (default) sends what matches now (articles: one page); true "
+                    "sends what matches from the last 2 days (articles: up to 100). Search monitors get the same either way."
                 )
             ),
-        ] = True,
+        ] = False,
     ) -> str:
         """Create a news monitor."""
         if webhook_ids and len(webhook_ids) > 5:
@@ -458,16 +477,16 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         )
         # A retry could make a second monitor, so a failed create is never resent.
         m = await call.client.post("news", "/monitors", body, idempotent=False)
-        first = (
-            "takes what matches from the last 2 days"
-            if backfill
-            else "only marks what exists as seen (free, nothing kept or sent)"
+        first = "what matches from the last 2 days" if backfill else "what matches now"
+        tail = (
+            f"\nCost: {cost_text(m)}. The first check runs now, is billed like any check and keeps {first}; after that it "
+            "keeps only what is new."
         )
-        tail = f"\nCost: {cost_text(m)}. The first check runs now and {first}; after that it keeps only what is new."
         if webhook_ids:
-            tail += f" Results go to {plural(len(webhook_ids), 'webhook')} as plain JSON, and are kept."
+            tail += f" Results go to {plural(len(webhook_ids), 'webhook')}, and are kept."
         else:
             tail += " With no webhook, read the results with get_news_monitor_results."
+        tail += f"\nPage: {page_url(m.get('id'))}"
         return f"Created news monitor {render_news_monitor(m, running="first check running now")}{tail}"
 
     @register(
@@ -525,15 +544,17 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         recent = "Recent checks:\n" + "\n".join(render_run(r) for r in rs) if rs else "No checks yet."
         if rs and rs[0].get("status") == "delivery_failed":
             recent += (
-                "\nA webhook did not accept the latest results. They are kept and sent again with the next check, with no "
-                "new search and no charge; the reason (its answer) is in that webhook's history on the NewsCatcher Platform."
+                "\nThe latest check's results did not reach the webhooks (the reason is on that line). What a check found "
+                "is still kept in get_news_monitor_results; a refused batch is sent again a few times before the next "
+                "check, with no new search or charge. The webhook's history on the NewsCatcher Platform shows what it "
+                "answered. After 10 failed checks in a row the monitor pauses."
             )
         total = int((runs or {}).get("total") or len(rs))
         more = f" (latest {len(rs)} of {total})" if total > len(rs) else ""
         return (
             f"{render_news_monitor(m)}\nCost: {cost_text(m)}.\n"
             + ("" if m.get("initialized", True) else "Its next check only marks what exists as seen, keeps nothing and is free.\n")
-            + f"{recent}{more}\nRead what it kept with get_news_monitor_results."
+            + f"{recent}{more}\nRead what it kept with get_news_monitor_results. Page: {page_url(m.get('id'))}"
         )
 
     @register(

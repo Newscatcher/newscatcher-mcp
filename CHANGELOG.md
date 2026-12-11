@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-11
+
+Follows the News API's final 1.5.1 monitors.
+
+### Changed
+
+- `create_news_monitor`: `backfill` defaults to `false`, as in the API. The first check is billed either way: `false`
+  keeps what matches now (an articles monitor: one page), `true` the last 2 days. An articles monitor sends at most 100
+  articles a check by default (at most 5 credits), not 10,000.
+- Checks no longer show `found` (the API dropped it): a check shows `new` and `kept or sent`. Only a check with no
+  status yet shows as `running`.
+- A refused delivery: what a check found is kept in `get_news_monitor_results` whatever the webhook does, and a
+  refused batch is sent again a few times before the next check, free; the monitor pauses after 10 failed checks in a
+  row. `get_news_monitor` says so under the check's own reason.
+- A monitor shared with the user shows as `shared with you (view|edit …)` instead of "no webhook".
+- `get_news_monitor` and the create answer link the monitor's page on the NewsCatcher Platform. The plan line adds the
+  most articles an articles monitor may send a check; `get_account` shows the plan's news monitor limits and prices.
+
+### Fixed
+
+- A News API 403 about a monitor (the active-monitor limit, a share's permission, creator-only actions) no longer gets
+  the "plan does not include this" hint.
+- Agent API `403 no_agent_access` says the account does not have the Agent product (and that the news tools still
+  work), instead of suggesting a smaller option.
+
 ## [0.6.6] - 2026-12-10
 
 ### Fixed
