@@ -40,6 +40,9 @@ MAY_HAVE_GONE_THROUGH = (
 NO_RETRY_CODES = {"resend_too_soon"}
 # The News API's 429 for a news monitor check started within a minute of the last one (no Retry-After header).
 RUN_TOO_SOON = "run started less than"
+# The Agent API's 429 when every research run the plan allows at once is still going: it lasts until one finishes
+# (minutes), so retrying within one call cannot succeed.
+RUNS_AT_A_TIME = "runs at a time"
 
 # Advice for Agent API error codes whose status alone would be explained wrongly (a 403 that is not about the plan,
 # a 409 that is not about a run still going).
@@ -158,6 +161,11 @@ def error_hint(err: ApiError, api: Api) -> str:
         return (
             f"A check of this monitor started less than a minute ago, so none was started or charged. Wait {wait}, then "
             "check now again only if still needed; get_news_monitor shows that check."
+        )
+    if err.status == 429 and api == "agent" and RUNS_AT_A_TIME in err.message.lower():
+        return (
+            "This run was not started or charged. Wait for one of the running research runs to finish (get_research "
+            "with no run_id lists them), then start it again; retrying now will not help."
         )
     if err.status == 429:
         wait = err.retry_after_s if err.retry_after_s is not None else 2
@@ -372,7 +380,8 @@ class NewsCatcherClient:
             run_too_soon = res.status_code == 429 and RUN_TOO_SOON in message.lower()
             if run_too_soon and retry_after_s is None:
                 retry_after_s = _wait_in_message(message)
-            retryable = res.status_code in RETRYABLE and code not in NO_RETRY_CODES and not run_too_soon
+            runs_busy = res.status_code == 429 and api == "agent" and RUNS_AT_A_TIME in message.lower()
+            retryable = res.status_code in RETRYABLE and code not in NO_RETRY_CODES and not run_too_soon and not runs_busy
             if retryable and attempt < max_attempts and (idempotent or res.status_code == 429):
                 if res.status_code == 429:
                     base = max(retry_after_s or 1, 1) * 2 ** (attempt - 1)

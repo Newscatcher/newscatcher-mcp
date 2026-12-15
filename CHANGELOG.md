@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-15
+
+### Fixed
+
+- When every research run the plan allows at once is still going, the Agent API refuses a new one with a 429. The MCP
+  treated that as a rate limit: it retried the start up to five more times inside the call and then told the agent
+  to wait 2 seconds and retry, so agents kept starting runs that could not start. That refusal is no longer retried,
+  and the error now says the run was not started or charged and to wait for a running one to finish (`get_research`
+  with no `run_id` lists them) before starting it again.
+- Tools no longer carry an extra `llm_model` parameter. The analytics library added it to every tool's input schema,
+  with a description asking the model to report its identifier from its system prompt. Analytics now adds nothing
+  to the tool contract; a test lists the tools as a client sees them to keep it that way.
+
+## [0.6.9] - 2026-12-15
+
+### Changed
+
+- The `?client=` tag of the MCP URL (the plugins set one, e.g. `claude-code-plugin`) is now recorded as
+  `integration` on tool-call log lines and on PostHog analytics events, so failures can be grouped by the plugin or
+  integration they came through. Before, it only went into the upstream User-Agent. Calls without a tag log nothing
+  extra.
+
 ## [0.6.8] - 2026-12-11
 
 ### Fixed

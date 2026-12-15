@@ -1,11 +1,13 @@
 """The hosted HTTP app: keys per request, no server-side key fallback, toolsets per connection, health."""
 
 import json
+import logging
 
 import pytest
 from starlette.testclient import TestClient
 
 from src.config import load_config
+from src.tools import common as common_module
 from src.server import create_app
 
 from tests.conftest import mock_api
@@ -99,3 +101,35 @@ def test_client_query_param_tags_user_agent(http, respx_mock):
     rpc(http, {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_account", "arguments": {}}},
         {"x-api-key": "k"}, path="/mcp?client=cursor")
     assert calls[0].headers["user-agent"].endswith("(cursor)")
+
+
+class _Capture(logging.Handler):
+    """Keeps the records a logger emits."""
+
+    def __init__(self) -> None:
+        """Start with no records."""
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep one record.
+
+        Args:
+            record (logging.LogRecord): The record.
+        """
+        self.records.append(record)
+
+
+@pytest.mark.parametrize("path, expected", [("/mcp?client=claude-code-plugin", "claude-code-plugin"), ("/mcp", None)])
+def test_client_query_param_is_logged_on_tool_calls(http, respx_mock, path, expected):
+    mock_api(lambda c: {"json": {"plan": "free"}})
+    capture = _Capture()
+    common_module.logger.addHandler(capture)
+    try:
+        rpc(http, {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "get_account", "arguments": {}}},
+            {"x-api-key": "k"}, path=path)
+    finally:
+        common_module.logger.removeHandler(capture)
+    finished = [r for r in capture.records if r.getMessage() == "Finished tool call get_account"]
+    assert len(finished) == 1
+    assert getattr(finished[0], "integration", None) == expected

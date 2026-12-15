@@ -628,6 +628,15 @@ async def test_resend_too_soon_is_not_retried(setup):
     assert "Do not resend now" in text and "Rate limited" not in text
 
 
+async def test_research_concurrency_limit_is_not_retried(setup):
+    """A 429 for the plan's research runs all being busy lasts minutes: no retry, and no "wait 2 s" advice."""
+    h = setup(lambda c: {"status": 429, "json": {"message": "Your plan runs 2 research runs at a time. Wait for one to finish."}})
+    text, err = await h.call("start_research", {"query": "Bank M&A since Oct 1"})
+    assert err and len(h.calls) == 1
+    assert "not started or charged" in text and "get_research" in text
+    assert "Rate limited" not in text and "retry" not in text.lower().replace("retrying now will not help", "")
+
+
 async def test_webhook_refusals_get_their_own_advice(setup):
     h = setup(lambda c: {"status": 403, "json": {"code": "webhook_not_allowed", "message": "Not your workspace's webhook."}})
     text, err = await h.call("start_research", {"query": "Bank M&A since Oct 1", "webhook_ids": ["w9"]})

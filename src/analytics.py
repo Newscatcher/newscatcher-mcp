@@ -7,6 +7,9 @@ Analytics observes and never shapes the tool
 contract: ``context``, ``enable_conversation_id`` and ``report_missing`` are pinned off because each would add an
 argument or a tool that callers see.
 
+Events also carry ``integration`` when the MCP URL has a ``?client=`` tag (the plugins set one), so errors can be told
+apart by the plugin or integration they came through.
+
 Callers are pseudonymised with an HMAC of their API key salted by ``POSTHOG_IDENTITY_SALT``: never the raw key, and
 never a reversible encryption of it. Without a salt, sessions stay anonymous.
 """
@@ -20,7 +23,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
-from src.auth import resolve_key
+from src.auth import request_client_tag, resolve_key
 from src.config import Config
 from src.log import setup_logging
 
@@ -56,6 +59,20 @@ def _identity_digest(key: str, salt: str) -> str:
         str: ``key_<hex>`` (first 32 hex chars).
     """
     return "key_" + hmac.new(salt.encode(), key.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+async def event_properties(request: dict[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Properties added to every analytics event: the ``?client=`` tag of the MCP URL, when there is one.
+
+    Args:
+        request (dict[str, Any]): The MCP request (unused).
+        extra (dict[str, Any] | None): Extra info (unused).
+
+    Returns:
+        dict[str, Any] | None: ``{"integration": tag}``, or None without a tag.
+    """
+    tag = request_client_tag()
+    return {"integration": tag} if tag else None
 
 
 def init_analytics(mcp: FastMCP, config: Config) -> Any | None:
@@ -106,7 +123,16 @@ def init_analytics(mcp: FastMCP, config: Config) -> Any | None:
         instrument(
             mcp,
             client,
-            MCPAnalyticsOptions(context=False, enable_conversation_id=False, report_missing=False, identify=identify),
+            # No parameter is added to any tool: capture_model would add an llm_model argument asking the model to
+            # read its identifier from its system prompt, an instruction that does not belong in a tool's contract.
+            MCPAnalyticsOptions(
+                context=False,
+                enable_conversation_id=False,
+                report_missing=False,
+                capture_model=False,
+                identify=identify,
+                event_properties=event_properties,
+            ),
         )
     except Exception as exc:  # noqa: BLE001 - analytics must never take the server down
         logger.warning("PostHog MCP analytics could not be initialized; serving without it", extra={"error": str(exc)[:300]})
