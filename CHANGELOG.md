@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-15
+
+### Fixed
+
+- When every research run the plan allows at once is still going, the Agent API refuses a new one with a 429. The MCP
+  treated that as a rate limit: it retried the start up to five more times inside the call and then told the agent
+  to wait 2 seconds and retry, so agents kept starting runs that could not start. That refusal is no longer retried,
+  and the error now says the run was not started or charged and to wait for a running one to finish (`get_research`
+  with no `run_id` lists them) before starting it again.
+
 ## [0.6.9] - 2026-12-15
 
 ### Changed
