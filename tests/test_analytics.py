@@ -56,6 +56,28 @@ async def test_enabled_tags_every_event_and_keeps_tool_contract(monkeypatch):
         client.shutdown()
 
 
+async def test_clients_see_no_parameters_added_by_analytics(monkeypatch):
+    """What a client gets from tools/list is the tools' own schema: analytics adds no parameter (such as one asking
+    the model for its identifier), which would read as an instruction hidden in the tool contract."""
+    from fastmcp import Client
+
+    plain = build_server(load_config())
+    async with Client(plain) as c:
+        before = {t.name: json.dumps(t.inputSchema, sort_keys=True) for t in await c.list_tools()}
+
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "phc_test")
+    instrumented = build_server(load_config())
+    client = init_analytics(instrumented, load_config())
+    try:
+        async with Client(instrumented) as c:
+            after = {t.name: json.dumps(t.inputSchema, sort_keys=True) for t in await c.list_tools()}
+        assert after == before
+        assert not any("llm_model" in schema or "system prompt" in schema for schema in after.values())
+    finally:
+        client.disabled = True
+        client.shutdown()
+
+
 async def test_event_properties_carry_the_client_tag(monkeypatch):
     assert await event_properties({}) is None  # outside HTTP, no tag
     monkeypatch.setattr(analytics_module, "request_client_tag", lambda: "claude-code-plugin")
