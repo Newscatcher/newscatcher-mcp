@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-15
+
+### Fixed
+
+- Calls that still pass `llm_model` run again. Clients that listed the tools before 0.6.10 keep that tool list until
+  it is refreshed (ChatGPT does this per connector) and send the argument on every call, which 0.6.10 refused as an
+  unexpected argument. The server now drops it before validating the call.
+
 ## [0.6.10] - 2026-12-15
 
 ### Fixed

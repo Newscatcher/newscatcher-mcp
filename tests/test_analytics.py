@@ -102,3 +102,12 @@ def test_identity_is_a_keyed_hash_not_the_key():
     digest = _identity_digest("sk-user-key", "salt")
     assert digest.startswith("key_") and "sk-user-key" not in digest
     assert digest == _identity_digest("sk-user-key", "salt") != _identity_digest("sk-user-key", "other-salt")
+
+
+async def test_calls_from_clients_with_an_older_tool_list_still_run(setup):
+    """Clients that listed the tools while ``llm_model`` was in every schema (ChatGPT keeps a connector's tool list
+    until it is refreshed) still send it. The call runs as if it were absent instead of failing validation."""
+    h = setup(lambda c: {"json": {"query": "x", "effort": "low", "window": {"search_window": "2h"}, "count": 0, "results": []}})
+    text, is_error = await h.call("search_news", {"query": "Tesla", "llm_model": "gpt-6.2"})
+    assert not is_error, text
+    assert "llm_model" not in h.calls[0].body

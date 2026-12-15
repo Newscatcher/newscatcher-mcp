@@ -103,7 +103,8 @@ class ToolsetMiddleware(Middleware):
         return [t for t in tools if _toolset(t) in allowed]
 
     async def on_call_tool(self, context: MiddlewareContext[Any], call_next: CallNext[Any, ToolResult]) -> ToolResult:
-        """Refuse tools outside the connection's toolsets and turn validation errors into isError results.
+        """Refuse tools outside the connection's toolsets, drop the retired ``llm_model`` argument, and turn validation
+        errors into isError results.
 
         Args:
             context (MiddlewareContext[Any]): Request context.
@@ -114,6 +115,11 @@ class ToolsetMiddleware(Middleware):
         """
         allowed = request_toolsets(self.config)
         name = getattr(context.message, "name", "")
+        arguments = getattr(context.message, "arguments", None)
+        if isinstance(arguments, dict):
+            # Up to 0.6.9 every tool schema carried an llm_model argument, added by the analytics library. Clients
+            # keep a tool list until it is refreshed and still send it; drop it so their calls do not fail validation.
+            arguments.pop("llm_model", None)
         if context.fastmcp_context is not None:
             tool = await context.fastmcp_context.fastmcp.get_tool(name)
             if tool is not None and _toolset(tool) not in allowed:
