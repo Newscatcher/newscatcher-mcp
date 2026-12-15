@@ -2,7 +2,8 @@
 
 import json
 
-from src.analytics import _identity_digest, init_analytics, posthog_settings
+from src import analytics as analytics_module
+from src.analytics import _identity_digest, event_properties, init_analytics, posthog_settings
 from src.config import load_config
 from src.server import build_server
 
@@ -50,6 +51,26 @@ async def test_enabled_tags_every_event_and_keeps_tool_contract(monkeypatch):
         assert client.super_properties == {"app": "newscatcher-mcp", "environment": "production"}
         after = {t.name: json.dumps(t.parameters, sort_keys=True) for t in await instrumented.list_tools()}
         assert after == before
+    finally:
+        client.disabled = True
+        client.shutdown()
+
+
+async def test_event_properties_carry_the_client_tag(monkeypatch):
+    assert await event_properties({}) is None  # outside HTTP, no tag
+    monkeypatch.setattr(analytics_module, "request_client_tag", lambda: "claude-code-plugin")
+    assert await event_properties({}) == {"integration": "claude-code-plugin"}
+
+
+def test_event_properties_are_wired_into_instrumentation(monkeypatch):
+    import posthog.mcp
+
+    seen = {}
+    monkeypatch.setattr(posthog.mcp, "instrument", lambda mcp, client, options: seen.setdefault("options", options))
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "phc_test")
+    client = init_analytics(build_server(load_config()), load_config())
+    try:
+        assert seen["options"].event_properties is event_properties
     finally:
         client.disabled = True
         client.shutdown()

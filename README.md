@@ -69,7 +69,8 @@ end up in access logs). Signing in avoids both.
 **Options on the URL**
 
 - `?tools=news` (or `news,research`) exposes only those toolsets, to save context. Default: all.
-- `?client=cursor` tags usage in the upstream User-Agent.
+- `?client=cursor` tags usage in the upstream User-Agent, and as `integration` in the server's logs and analytics
+  events.
 
 ### Claude Code plugin (tools + 53 skills)
 
