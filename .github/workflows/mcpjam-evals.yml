@@ -1,0 +1,22 @@
+name: MCPJam evals
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  mcp-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check pull request access
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository ||
+          github.actor == 'dependabot[bot]'
+        run: |
+          echo "::error::Couldn't run evals. This workflow doesn't use MCPJAM_API_KEY on fork or Dependabot pull requests. Run the check from a branch in this repository."
+          exit 1
+      - uses: MCPJam/inspector/actions/evals@evals-v1
+        with:
+          api-key: ${{ secrets.MCPJAM_API_KEY }}
+          project: "v974qxs8689s1kwtsqdhstnsbd8cda7k"
+          suite: "md70ffye0dbr01wetmvbffk0t18ktcks"
