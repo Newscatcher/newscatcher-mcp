@@ -138,6 +138,17 @@ def request_toolsets(config: Config) -> frozenset[str]:
     return parse_toolsets(raw) if raw else config.toolsets
 
 
+def request_client_tag() -> str | None:
+    """The caller's own client tag: ``?client=cursor`` on the MCP URL, cleaned; no server default.
+
+    Returns:
+        str | None: The tag, or None when the URL has none (or outside HTTP).
+    """
+    request = current_request()
+    raw = request.query_params.get("client") if request is not None else None
+    return clean_integration(raw)
+
+
 def request_integration(config: Config) -> str | None:
     """Client tag for usage attribution: ``?client=cursor`` on the MCP URL, else the server default.
 
@@ -147,9 +158,7 @@ def request_integration(config: Config) -> str | None:
     Returns:
         str | None: The tag.
     """
-    request = current_request()
-    raw = request.query_params.get("client") if request is not None else None
-    return clean_integration(raw) or config.integration
+    return request_client_tag() or config.integration
 
 
 class RequireCredentialsMiddleware:

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-15
+
+### Changed
+
+- The `?client=` tag of the MCP URL (the plugins set one, e.g. `claude-code-plugin`) is now recorded as
+  `integration` on tool-call log lines and on PostHog analytics events, so failures can be grouped by the plugin or
+  integration they came through. Before, it only went into the upstream User-Agent. Calls without a tag log nothing
+  extra.
+
 ## [0.6.8] - 2026-12-11
 
 ### Fixed
