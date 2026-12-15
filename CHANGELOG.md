@@ -11,6 +11,9 @@
   to wait 2 seconds and retry, so agents kept starting runs that could not start. That refusal is no longer retried,
   and the error now says the run was not started or charged and to wait for a running one to finish (`get_research`
   with no `run_id` lists them) before starting it again.
+- Tools no longer carry an extra `llm_model` parameter. The analytics library added it to every tool's input schema,
+  with a description asking the model to report its identifier from its system prompt. Analytics now adds nothing
+  to the tool contract; a test lists the tools as a client sees them to keep it that way.
 
 ## [0.6.9] - 2026-12-15
 

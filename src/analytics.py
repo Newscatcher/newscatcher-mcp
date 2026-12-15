@@ -123,10 +123,13 @@ def init_analytics(mcp: FastMCP, config: Config) -> Any | None:
         instrument(
             mcp,
             client,
+            # No parameter is added to any tool: capture_model would add an llm_model argument asking the model to
+            # read its identifier from its system prompt, an instruction that does not belong in a tool's contract.
             MCPAnalyticsOptions(
                 context=False,
                 enable_conversation_id=False,
                 report_missing=False,
+                capture_model=False,
                 identify=identify,
                 event_properties=event_properties,
             ),
