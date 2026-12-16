@@ -1,5 +1,7 @@
 name: MCPJam evals
-on: pull_request
+on:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -10,8 +12,9 @@ jobs:
     steps:
       - name: Check pull request access
         if: >-
-          github.event.pull_request.head.repo.full_name != github.repository ||
-          github.actor == 'dependabot[bot]'
+          github.event_name == 'pull_request' &&
+          (github.event.pull_request.head.repo.full_name != github.repository ||
+          github.actor == 'dependabot[bot]')
         run: |
           echo "::error::Couldn't run evals. This workflow doesn't use MCPJAM_API_KEY on fork or Dependabot pull requests. Run the check from a branch in this repository."
           exit 1
