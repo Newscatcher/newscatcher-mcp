@@ -103,9 +103,19 @@ def test_plugin_points_at_the_hosted_server_with_the_users_key():
     assert server["headers"]["x-api-key"] == "${user_config.newscatcher_api_key}"
     key = manifest["userConfig"]["newscatcher_api_key"]
     assert key["sensitive"] is True and key["required"] is True
+
+
+def test_shared_mcp_config_signs_in_without_placeholders():
+    """mcp.json (Cursor, Codex, Agent Plugins clients) has no headers: clients sign in over OAuth.
+
+    Some clients refuse a server entry with an unresolved ``${...}`` placeholder and install the plugin without
+    tools, so the shared config must not carry one.
+    """
     shared = json.loads((PLUGIN / "mcp.json").read_text())["mcpServers"]["newscatcher"]
+    assert shared["type"] == "http"
     assert shared["url"].startswith("https://mcp.newscatcherapi.com/mcp")
-    assert shared["headers"]["x-api-key"] == "${NEWSCATCHER_API_KEY}"
+    assert "headers" not in shared
+    assert "${" not in json.dumps(shared)
 
 
 def test_marketplace_lists_the_plugin():
