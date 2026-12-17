@@ -16,13 +16,17 @@ The same folder serves Cursor (`.cursor-plugin/`), Claude Code (`.claude-plugin/
 
 ## Setup
 
-You need a NewsCatcher API key. Create one at https://platform.newscatcherapi.com. Tool calls draw on the same
+You need a NewsCatcher account. Create one at https://platform.newscatcherapi.com. Tool calls draw on the same
 credit balance as the API.
+
+Cursor, Codex and other clients that read `mcp.json` connect with sign-in: the first time the assistant uses the
+server, your client asks you to sign in with your NewsCatcher account. To use an API key instead, give the server an
+`x-api-key` header with your key in your client's MCP settings.
 
 ### Cursor
 
 1. Install **NewsCatcher** from the Cursor Marketplace (Customize > Plugins).
-2. Set the `NEWSCATCHER_API_KEY` variable in the dashboard under **Plugins > NewsCatcher > Configure**.
+2. Sign in with your NewsCatcher account when Cursor asks.
 3. Open a new chat and ask: "Check my NewsCatcher account." This calls the free `get_account` tool and shows your plan
    and balance.
 
@@ -37,7 +41,12 @@ Claude Code asks for your API key once and keeps it in your system keychain.
 
 ### Codex
 
-Set your key in the `NEWSCATCHER_API_KEY` environment variable, then install the plugin from this repository.
+Install the plugin from this repository, then sign in with your NewsCatcher account when Codex asks.
+
+### Rakazo
+
+In **Integrations**, choose **+** > **From GitHub**, paste `https://github.com/Newscatcher/newscatcher-mcp/tree/main/plugin`
+and choose **Preview**, then **Connect** and **Add skills**. Choose **Sign in** on the NewsCatcher server.
 
 ## Example prompts
 
