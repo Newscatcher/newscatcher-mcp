@@ -25,6 +25,7 @@ How big is one story, who reported it first                  → get_story (stor
 A table of events with sources (deals, layoffs, recalls…)    → start_research(query) → get_research
 Recent news about specific companies                         → start_research(companies) → get_research
 Keep a research table or company watch updated               → start_research(keep_updated) or create_monitor
+Alerts on words or a topic: new articles on a schedule         → create_news_monitor (read: get_news_monitor_results)
 Reusable company sets (portfolio, accounts, competitors)     → save_company_list / get_company_list / edit_company_list
 Credits, limits, plan                                         → get_account
 ```
@@ -41,7 +42,8 @@ one-line summaries, sources, dates and links.
 | list_articles | 5 per page (save_as: 5 per 100 articles) |
 | count_articles | 5 per bucket per query (max 60 calls) |
 | get_story | 1 |
-| get_account, get_research, get_company_list, get_monitor, get_monitor_updates | free |
+| get_account, get_research, get_company_list, get_monitor, get_monitor_updates, get_news_monitor, get_news_monitor_results | free |
+| create_news_monitor | per check: search 1 (low, default) / 5 / 10, even when nothing is new; articles 5 per started 100 new articles, nothing new free |
 | start_research, monitors | billed per run (fast < standard < max; company runs per company); failed runs are free; runs that find nothing are still charged |
 
 Confirm with the user before standard/max runs, runs over 20 companies, hourly monitors or more than 30 count calls.
@@ -56,7 +58,9 @@ Confirm with the user before standard/max runs, runs over 20 companies, hourly m
 - **Big jobs** (standard/max, more than 20 companies, keep_updated): call start_research with the same arguments
   plus `dry_run=true` first (free) and show its time and cost in that one question.
 - **Monitors only on request.** Offer keep_updated or create_monitor when the user asks for something regularly
-  ("every week", "keep me posted", "alert me", "track"). Don't push one on a one-off request.
+  ("every week", "keep me posted", "alert me", "track"). Don't push one on a one-off request. For words or a topic
+  (no company list, no table of events), create_news_monitor is the cheaper fit: a saved search_news or list_articles
+  query that keeps only what is new.
 - **Describe events, not coverage.** "Layoffs at US tech companies in October 2026, with company, jobs cut and
   date", not "news articles about tech layoffs". Event + who/where + window + the fields you need.
 

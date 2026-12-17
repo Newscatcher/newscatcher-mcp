@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+Uses the News API's 1.5.1 monitors (no newer version needed).
+
+### Added
+
+- `create_news_monitor` and `update_news_monitor`: `max_articles`, the most articles an articles monitor sends a check
+  (default 100, up to 50,000; the plan can allow less). Before, a monitor made here could not go past the default 100.
+  The cost line and the monitor line show the cap and the most a check can cost (5 credits per started 100).
+- `create_news_monitor` and `update_news_monitor`: `window_hours`, how far back a search monitor's check looks at most.
+- `create_news_monitor`: the `list_articles` filters for articles monitors (`search_in`, `exclude_duplicates`,
+  `top_sources`, `max_source_rank`, `min_words`) and `include_non_news` for search monitors, so a query tuned with
+  `list_articles` or `search_news` can be saved as it is. A filter of the other kind of monitor is refused before any
+  request.
+- `get_news_monitor`: `ownership` (`all`, `own`, `shared`) when listing.
+
+### Fixed
+
+- A search monitor that checks less often than every 2 days missed what came out between checks: a check looks back
+  to the one before it, but never past the monitor's window, which is 2 days unless set (the API widens it for a cron
+  schedule, not for an interval). `create_news_monitor` now sends a window that covers the gap, and
+  `update_news_monitor` widens it when `every_minutes` grows past it. When the plan cannot look back that far, the
+  answer says so and nothing is created or changed.
+- News monitor errors name the tool's parameters (`max_articles`, `window_hours`, `every_minutes`), not the API's fields.
+
+### Skills
+
+- `newscatcher` maps alerts on words or a topic to `create_news_monitor` and lists its cost.
+  `news-alerts-integration`, `weekly-digest`, `brand-crisis-monitor`, `sanctions-watch` and `local-news` offer a news
+  monitor where they only had Agent monitors or reruns; company and dataset watches stay on `create_monitor`.
+
 ## [0.6.10] - 2026-12-15
 
 ### Fixed

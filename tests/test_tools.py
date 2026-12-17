@@ -994,6 +994,93 @@ async def test_get_news_monitor_results_groups_by_check(setup):
     assert "1 result kept" in text and "Check r1" in text and "Tesla recalls cars" in text and "https://example.com/a" in text
 
 
+async def test_create_articles_monitor_sends_its_cap_and_filters_and_prices_the_cap(setup):
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 1000}
+    h = setup(lambda c: {"status": 201, "json": made})
+    text, err = await h.call("create_news_monitor", {
+        "query": "recall", "endpoint": "articles", "max_articles": 1000, "search_in": ["title"], "exclude_duplicates": True,
+        "top_sources": "top 100 US", "max_source_rank": 5000, "min_words": 200,
+    })
+    assert not err
+    body = h.calls[0].body
+    assert body["max_results_per_run"] == 1000 and "window_seconds" not in body
+    assert body["params"] == {
+        "q": "recall", "search_in": ["title"], "exclude_duplicates": True, "predefined_sources": "top 100 US",
+        "to_rank": 5000, "word_count_min": 200,
+    }
+    assert "articles (up to 1,000 a check)" in text and "a check sends at most 1,000, so at most 50 credits" in text
+
+
+async def test_create_search_monitor_covers_a_long_gap_between_checks(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
+    await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080})
+    assert h.calls[-1].body["window_seconds"] == 10080 * 60 + 600
+    await h.call("create_news_monitor", {"query": "x"})
+    assert "window_seconds" not in h.calls[-1].body
+    await h.call("create_news_monitor", {"query": "x", "cron": "0 9 * * MON"})
+    assert "window_seconds" not in h.calls[-1].body
+    await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080, "window_hours": 72})
+    assert h.calls[-1].body["window_seconds"] == 72 * 3600
+    await h.call("create_news_monitor", {"query": "x", "include_non_news": True})
+    assert h.calls[-1].body["params"]["content_type"] == "all"
+
+
+async def test_create_news_monitor_refuses_the_other_kinds_fields(setup):
+    h = setup()
+    for args, words in [
+        ({"max_articles": 500}, "max_articles only applies to articles monitors"),
+        ({"search_in": ["title"], "min_words": 100}, "search_in, min_words only apply to articles monitors"),
+        ({"endpoint": "articles", "window_hours": 24}, "window_hours only applies to search monitors"),
+        ({"endpoint": "articles", "include_non_news": True}, "include_non_news only applies to search monitors"),
+    ]:
+        text, err = await h.call("create_news_monitor", {"query": "x", **args})
+        assert err and words in text
+    assert not h.calls
+
+
+async def test_create_news_monitor_explains_a_gap_the_plan_cannot_look_back_over(setup):
+    h = setup(lambda c: {"status": 422, "json": {"message": "window_seconds: your plan searches up to 3 days back."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080})
+    assert err and "your plan searches up to 3 days back." in text and "window_hours" in text and "Nothing was created" in text
+    assert len(h.calls) == 1
+
+
+async def test_news_monitor_errors_use_the_tools_parameter_names(setup):
+    h = setup(lambda c: {"status": 403, "json": {"message": "max_results_per_run: your plan reads at most 1000 articles per run."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "endpoint": "articles", "max_articles": 5000})
+    assert err and "max_articles: your plan reads at most 1000" in text and "max_results_per_run" not in text
+
+
+async def test_get_news_monitor_lists_by_ownership(setup):
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [NEWS_MONITOR]}})
+    await h.call("get_news_monitor", {"ownership": "shared"})
+    assert "ownership=shared" in h.calls[-1].url
+    await h.call("get_news_monitor", {})
+    assert "ownership" not in h.calls[-1].url
+    await h.call("get_news_monitor", {"search": "nvidia", "ownership": "own"})
+    assert "ownership=own" in h.calls[-1].url
+
+
+async def test_update_news_monitor_keeps_the_look_back_as_long_as_the_new_gap(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 10080})
+    assert [c.method for c in h.calls] == ["GET", "PATCH"]
+    assert h.calls[-1].body == {"interval_seconds": 604800, "window_seconds": 605400} and "look-back was raised to 7 days" in text
+    # An articles monitor has no window; an hourly one needs no wider window, so nothing is read first.
+    h = setup(lambda c: {"json": {**NEWS_MONITOR, "endpoint": "articles", "effort": None}})
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 10080, "max_articles": 2000})
+    assert h.calls[-1].body == {"interval_seconds": 604800, "max_results_per_run": 2000}
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 60, "window_hours": 6})
+    assert [c.method for c in h.calls] == ["PATCH"] and h.calls[0].body == {"interval_seconds": 3600, "window_seconds": 21600}
+
+
+async def test_a_search_monitor_with_a_longer_look_back_says_so(setup):
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [{**NEWS_MONITOR, "window_seconds": 605400}]}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "search (low effort, looks back 7 days)" in text
+
+
 async def test_get_news_monitor_results_empty(setup):
     h = setup(lambda c: {"json": {"total": 0, "items_total": 0, "count": 0, "checks": []}})
     text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})

@@ -32,7 +32,9 @@ Runs on the NewsCatcher MCP tools (see the `newscatcher` skill for setup, costs 
 4. Set up the schedule so next week's digest is one call:
    - companies: `create_monitor(company_list_id=…, query=…, schedule={"every":"week","weekday":0,"at":"08:00","tz":"<user tz>"})`,
      then each week `get_monitor_updates(monitor_id=…)`.
-   - topic: `start_research(query="<topic> news since <date>", keep_updated={"every":"week","weekday":0,"at":"08:00"})`.
+   - topic: `create_news_monitor(query="<topic>", cron="0 8 * * MON", timezone="<user tz>", group="story", min_newsrooms=3)`,
+     then each week `get_news_monitor_results(monitor_id=…)`; or, for a dated table of events,
+     `start_research(query="<topic> news since <date>", keep_updated={"every":"week","weekday":0,"at":"08:00"})`.
 
 ## Report file (when search_news offers save_as)
 When the user wants the digest as a page or file to share, build it as HTML. One folder per issue, e.g.
