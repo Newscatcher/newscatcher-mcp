@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [0.6.11] - 2026-12-17
+
+### Changed
+
+- The plugin's shared `mcp.json` (read by Cursor, Codex and clients that use the Agent Plugins format, such as
+  Rakazo) no longer sends an `x-api-key: ${NEWSCATCHER_API_KEY}` header. Clients that do not expand that placeholder
+  skipped the server and installed the plugin with its skills but no tools. The server is now added without
+  headers and clients sign in with a NewsCatcher account over OAuth; an API key still works when the user adds the
+  `x-api-key` header in their client. The Cursor manifest drops the `NEWSCATCHER_API_KEY` variable it no longer
+  needs, and the plugin README describes sign-in for Cursor and Codex and adds Rakazo. Claude Code is unchanged: its
+  manifest keeps its own server entry with the key it stores in the keychain.
+
 ## [0.6.10] - 2026-12-15
 
 ### Fixed

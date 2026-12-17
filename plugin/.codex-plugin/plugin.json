@@ -1,6 +1,6 @@
 {
   "name": "newscatcher",
-  "version": "0.6.10",
+  "version": "0.6.11",
   "description": "NewsCatcher for AI agents: search the news in every language, count and list every matching article, and run the NewsCatcher research agent to build verified event datasets, watch companies and keep them updated with monitors. Includes skills for briefings, company research, adverse media, sales triggers, event trackers, share of voice and more.",
   "author": {
     "name": "NewsCatcher",
@@ -23,7 +23,7 @@
   "interface": {
     "displayName": "NewsCatcher",
     "shortDescription": "Search the news and build event datasets with the NewsCatcher research agent",
-    "longDescription": "News search in every language with stories, exact article counts and listings over 12 months, and the NewsCatcher research agent for event datasets, company news and monitors. Connects to the hosted NewsCatcher MCP server (https://mcp.newscatcherapi.com/mcp) with your NewsCatcher API key in NEWSCATCHER_API_KEY (https://platform.newscatcherapi.com).",
+    "longDescription": "News search in every language with stories, exact article counts and listings over 12 months, and the NewsCatcher research agent for event datasets, company news and monitors. Connects to the hosted NewsCatcher MCP server (https://mcp.newscatcherapi.com/mcp); sign in with your NewsCatcher account when asked (https://platform.newscatcherapi.com).",
     "developerName": "NewsCatcher",
     "category": "Productivity",
     "capabilities": [
