@@ -40,8 +40,9 @@ national outlets covered something.
 - Mark single-source items.
 
 ## Keep it running
-Rerun weekly with the same queries and source list, or `start_research(query="<topic> in <City> since <date>", keep_updated=true)`
-for a dated log.
+Rerun weekly with the same queries and source list, save them as a news monitor:
+`create_news_monitor(query="<topic> AND <City>", endpoint="articles", sources=[…], cron="0 8 * * MON", timezone="<tz>")`,
+or `start_research(query="<topic> in <City> since <date>", keep_updated=true)` for a dated log.
 
 ## Done when
 Each topic has local items with links, or "no local coverage found in <window>".

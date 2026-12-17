@@ -23,9 +23,11 @@ from src.tools.params import (
     ExcludeSources,
     Languages,
     Sources,
+    TopSources,
     drop_none,
     items,
     news_filters,
+    search_in,
 )
 from src.lenient import TokenList
 
@@ -36,6 +38,16 @@ RUN_CREDITS = {"low": 1, "medium": 5, "high": 10}
 MIN_EVERY_MINUTES = 10
 MAX_EVERY_MINUTES = 21_600
 DEFAULT_EVERY_MINUTES = 1440
+# How far back a search monitor's check looks by default (the API's default window), and the margin added when the gap
+# between two checks is longer: a check looks back to the previous one, but never past this window.
+DEFAULT_WINDOW_SECONDS = 172_800
+WINDOW_MARGIN_SECONDS = 600
+MAX_WINDOW_HOURS = 720
+# The articles an articles monitor sends a check: the API's default and its most (the plan can allow less).
+DEFAULT_MAX_ARTICLES = 100
+MAX_ARTICLES = 50_000
+# API field names as the tools call them, for the API's own error messages.
+TOOL_TERMS = {"max_results_per_run": "max_articles", "window_seconds": "window_hours", "interval_seconds": "every_minutes"}
 # What a paused monitor needs, by the API's reason.
 PAUSED_WHY = {
     "user": "paused by the user",
@@ -76,6 +88,30 @@ TimezoneField = Annotated[
         description='IANA time zone for the cron, e.g. "Europe/Berlin" or "America/New_York" (default UTC). Ask the user once if you do not know theirs; only with cron.',
     ),
 ]
+WindowHours = Annotated[
+    int | None,
+    Field(
+        ge=1,
+        le=MAX_WINDOW_HOURS,
+        description=(
+            "Search monitors: how far back a check looks at most, in hours (up to 720; the plan may allow less). Default: "
+            "48, or the whole gap between checks when that is longer, so nothing published between checks is missed. "
+            "A check never looks back past the one before it, and never sends a story twice."
+        ),
+    ),
+]
+MaxArticles = Annotated[
+    int | None,
+    Field(
+        ge=1,
+        le=MAX_ARTICLES,
+        description=(
+            "Articles monitors: the most articles one check sends (default 100, up to 50,000; the plan may allow less, "
+            "get_news_monitor shows its cap). Billed 5 credits per started 100, so 1,000 is up to 50 credits a check. When "
+            "more match, the newest are sent and the older ones of that period are skipped. Confirm a raise with the user."
+        ),
+    ),
+]
 
 
 def schedule_fields(every_minutes: int | None, cron: str | None, timezone: str | None, *, new: bool) -> dict[str, Any]:
@@ -103,6 +139,63 @@ def schedule_fields(every_minutes: int | None, cron: str | None, timezone: str |
         return {"timezone": timezone}
     minutes = every_minutes if every_minutes is not None else (DEFAULT_EVERY_MINUTES if new else None)
     return {"interval_seconds": minutes * 60} if minutes is not None else {}
+
+
+def gap_window(every_minutes: int | None) -> int | None:
+    """The look-back a search monitor needs so that a check reaches back to the one before it.
+
+    A check looks back to the previous check, but never further than the monitor's window (2 days unless set). The API
+    widens the window for a cron schedule, not for an interval, so a search monitor that checks less often than every
+    2 days would miss what was published between checks. This window covers the whole gap.
+
+    Args:
+        every_minutes (int | None): Minutes between checks.
+
+    Returns:
+        int | None: Seconds of window to send, or None when the default already covers the gap.
+    """
+    if every_minutes is None or every_minutes * 60 <= DEFAULT_WINDOW_SECONDS:
+        return None
+    return min(every_minutes * 60 + WINDOW_MARGIN_SECONDS, MAX_WINDOW_HOURS * 3600)
+
+
+def in_tool_terms(err: ApiError) -> ApiError:
+    """The API's error, with its field names replaced by the tool's parameter names.
+
+    Args:
+        err (ApiError): The error.
+
+    Returns:
+        ApiError: The same error, its message reworded.
+    """
+    for api_name, tool_name in TOOL_TERMS.items():
+        err.message = err.message.replace(api_name, tool_name)
+    return err
+
+
+def articles_cap(m: dict[str, Any]) -> int:
+    """The most articles an articles monitor sends a check.
+
+    Args:
+        m (dict[str, Any]): Monitor from the API.
+
+    Returns:
+        int: The cap (the API's default when the monitor has none).
+    """
+    cap = m.get("max_results_per_run")
+    return cap if isinstance(cap, int) and cap > 0 else DEFAULT_MAX_ARTICLES
+
+
+def articles_most_credits(cap: int) -> int:
+    """The most one articles check can cost: 5 credits per started block of up to 100 articles.
+
+    Args:
+        cap (int): The most articles a check sends.
+
+    Returns:
+        int: Credits.
+    """
+    return -(-cap // 100) * 5
 
 
 EveryMinutes = Annotated[
@@ -135,6 +228,22 @@ def every_text(seconds: Any) -> str:
     return f"every {seconds // 60} minutes"
 
 
+def span_text(seconds: int) -> str:
+    """A length of time as words, rounded to the hour.
+
+    Args:
+        seconds (int): The length.
+
+    Returns:
+        str: e.g. ``"7 days"`` or ``"36 hours"``.
+    """
+    hours = max(1, round(seconds / 3600))
+    if hours < 48:
+        return plural(hours, "hour")
+    days = round(hours / 24, 1)
+    return f"{days:g} days"
+
+
 def cost_text(m: dict[str, Any]) -> str:
     """What one check costs, in credits.
 
@@ -145,9 +254,11 @@ def cost_text(m: dict[str, Any]) -> str:
         str: The sentence.
     """
     if m.get("endpoint") == "articles":
+        cap = articles_cap(m)
+        most = f"at most {cap:,}" + (" by default" if cap == DEFAULT_MAX_ARTICLES else "")
         return (
-            "5 credits per started block of up to 100 new articles (so 1 new article costs 5; a check sends at most 100 "
-            "by default, so at most 5 credits); a check that finds nothing new is free"
+            f"5 credits per started block of up to 100 new articles (so 1 new article costs 5; a check sends {most}, "
+            f"so at most {plural(articles_most_credits(cap), 'credit')}); a check that finds nothing new is free"
         )
     credits = RUN_CREDITS.get(str(m.get("effort") or "medium"), 5)
     seconds = m.get("interval_seconds")
@@ -177,7 +288,9 @@ def check_cost(m: dict[str, Any]) -> str:
         str: The phrase.
     """
     if m.get("endpoint") == "articles":
-        return "5 credits per started block of up to 100 new articles; nothing new is free"
+        cap = articles_cap(m)
+        most = f", at most {plural(articles_most_credits(cap), 'credit')}" if cap > DEFAULT_MAX_ARTICLES else ""
+        return f"5 credits per started block of up to 100 new articles{most}; nothing new is free"
     return f"{plural(RUN_CREDITS.get(str(m.get('effort') or 'medium'), 5), 'credit')}, even if nothing is new"
 
 
@@ -192,7 +305,16 @@ def render_news_monitor(m: dict[str, Any], *, running: str | None = None) -> str
         str: The line.
     """
     params = m.get("params") or {}
-    kind = "articles" if m.get("endpoint") == "articles" else f"search ({m.get('effort') or 'medium'} effort)"
+    if m.get("endpoint") == "articles":
+        kind = f"articles (up to {articles_cap(m):,} a check)"
+    else:
+        window = m.get("window_seconds")
+        looks = (
+            f", looks back {span_text(window)}"
+            if isinstance(window, int) and window != DEFAULT_WINDOW_SECONDS
+            else ""
+        )
+        kind = f"search ({m.get('effort') or 'medium'} effort{looks})"
     if m.get("status") == "paused":
         state = "paused: " + PAUSED_WHY.get(str(m.get("paused_reason")), "paused")
     elif running:
@@ -289,6 +411,12 @@ def monitor_params(
     exclude_languages: list[str] | None,
     exclude_countries: list[str] | None,
     exclude_sources: list[str] | None,
+    include_non_news: bool = False,
+    search_in: list[str] | None = None,
+    exclude_duplicates: bool = False,
+    top_sources: str | None = None,
+    max_source_rank: int | None = None,
+    min_words: int | None = None,
 ) -> dict[str, object]:
     """The saved query: the body of a ``/search`` or ``/articles`` call, without effort.
 
@@ -304,19 +432,50 @@ def monitor_params(
         exclude_languages (list[str] | None): Not these languages.
         exclude_countries (list[str] | None): Not these countries.
         exclude_sources (list[str] | None): Not these publishers.
+        include_non_news (bool): Also press releases, blogs and opinion (search monitors).
+        search_in (list[str] | None): Where the query is matched (articles monitors).
+        exclude_duplicates (bool): Leave out syndicated copies (articles monitors).
+        top_sources (str | None): Only the best-ranked publishers, e.g. "top 100 US" (articles monitors).
+        max_source_rank (int | None): Only publishers at or better than this traffic rank (articles monitors).
+        min_words (int | None): Only articles with at least this many words (articles monitors).
 
     Returns:
         dict[str, object]: The monitor's ``params``.
+
+    Raises:
+        UserError: A filter of the other kind of monitor was given.
     """
-    search_only = (
-        {"limit": limit, "collapse": "duplicates" if group == "all" else group, "min_newsrooms": min_newsrooms}
-        if endpoint == "search"
-        else {}
-    )
+    if endpoint == "search":
+        articles_only = {
+            "search_in": search_in,
+            "exclude_duplicates": exclude_duplicates or None,
+            "top_sources": top_sources,
+            "max_source_rank": max_source_rank,
+            "min_words": min_words,
+        }
+        given = [name for name, value in articles_only.items() if value]
+        if given:
+            raise UserError(f"{', '.join(given)} only apply to articles monitors (endpoint=articles); leave them out for a search monitor.")
+        kind_only: dict[str, object] = {
+            "limit": limit,
+            "collapse": "duplicates" if group == "all" else group,
+            "min_newsrooms": min_newsrooms,
+            "content_type": "all" if include_non_news else None,
+        }
+    else:
+        if include_non_news:
+            raise UserError("include_non_news only applies to search monitors; leave it out for endpoint=articles.")
+        kind_only = {
+            "search_in": search_in or None,
+            "exclude_duplicates": True if exclude_duplicates else None,
+            "predefined_sources": top_sources,
+            "to_rank": max_source_rank,
+            "word_count_min": min_words,
+        }
     return drop_none(
         {
             "q": query,
-            **search_only,
+            **kind_only,
             **news_filters(languages, countries, sources, exclude_languages, exclude_countries, exclude_sources),
         }
     )
@@ -326,11 +485,25 @@ SEARCH_PAGE = 200  # the API's largest page of monitors
 SEARCH_MAX_PAGES = 10  # name search reads at most this many pages (2,000 monitors)
 
 
-async def all_news_monitors(call: Call) -> tuple[list[dict[str, Any]], int | None]:
-    """Every news monitor of the organization, for a name search (the API has none).
+def owned(query: dict[str, Any], ownership: str) -> dict[str, Any]:
+    """The list query, with the ownership filter when it is not the API's default.
+
+    Args:
+        query (dict[str, Any]): The list query.
+        ownership (str): ``all``, ``own`` or ``shared``.
+
+    Returns:
+        dict[str, Any]: The query to send.
+    """
+    return query if ownership == "all" else {**query, "ownership": ownership}
+
+
+async def all_news_monitors(call: Call, ownership: str = "all") -> tuple[list[dict[str, Any]], int | None]:
+    """Every news monitor the user can see, for a name search (the API has none).
 
     Args:
         call (Call): The tool call.
+        ownership (str): ``all``, ``own`` or ``shared``.
 
     Returns:
         tuple[list[dict[str, Any]], int | None]: The monitors, and how many were read when the page cap cut the reading
@@ -338,7 +511,7 @@ async def all_news_monitors(call: Call) -> tuple[list[dict[str, Any]], int | Non
     """
     out: list[dict[str, Any]] = []
     for page in range(SEARCH_MAX_PAGES):
-        data = await call.client.get("news", "/monitors", {"limit": SEARCH_PAGE, "offset": page * SEARCH_PAGE})
+        data = await call.client.get("news", "/monitors", owned({"limit": SEARCH_PAGE, "offset": page * SEARCH_PAGE}, ownership))
         rows = (data or {}).get("results") or []
         out.extend(rows)
         total = int((data or {}).get("total") or 0)
@@ -388,7 +561,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             "new articles). "
             "A check is billed even when nothing is new (search). The first check runs now and is billed like any check: "
             "it sends what matches now (articles: one page, at most 100), or with backfill=true the last 2 days (articles: "
-            "up to 100). "
+            "up to max_articles). An articles monitor sends at most max_articles a check (default 100): when more match, "
+            "the newest are sent and the older ones of that period are skipped. "
             "Results are kept (the last 100, oldest dropped first), read them with get_news_monitor_results; webhook_ids "
             "is optional and sends each check's new results to the user's webhooks. A plan allows a number of "
             "active monitors (Free 10, others 100; paused ones do not count): creating or resuming past it is refused with the "
@@ -428,6 +602,21 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         min_newsrooms: Annotated[
             int | None, Field(ge=0, description="Search monitors: only stories covered by at least this many newsrooms.")
         ] = None,
+        include_non_news: Annotated[
+            bool, Field(description="Search monitors: also press releases, blogs and opinion. Default false: real news only.")
+        ] = False,
+        window_hours: WindowHours = None,
+        max_articles: MaxArticles = None,
+        search_in: search_in(  # type: ignore[valid-type]
+            "Articles monitors: where the query is matched (default title_body), e.g. [\"title\"] for headlines only."
+        ) = None,
+        exclude_duplicates: Annotated[bool, Field(description="Articles monitors: leave out syndicated copies of an article.")] = False,
+        top_sources: TopSources = None,
+        max_source_rank: Annotated[
+            int | None,
+            Field(ge=1, le=999999, description="Articles monitors: only publishers ranked at or better than this traffic rank (1 = biggest)."),
+        ] = None,
+        min_words: Annotated[int | None, Field(ge=0, description="Articles monitors: only articles with at least this many words.")] = None,
         languages: Languages = None,
         countries: Countries = None,
         sources: Sources = None,
@@ -441,7 +630,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             Field(
                 description=(
                     "First check, billed either way: false (default) sends what matches now (articles: one page); true "
-                    "sends what matches from the last 2 days (articles: up to 100). Search monitors get the same either way."
+                    "sends what matches from the last 2 days (articles: up to max_articles). Search monitors get the same either way."
                 )
             ),
         ] = False,
@@ -451,6 +640,10 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             raise UserError("A news monitor sends to at most 5 webhooks.")
         if endpoint == "articles" and effort is not None:
             raise UserError("effort only applies to search monitors: leave it out for endpoint=articles (priced 5 credits per started block of up to 100 new articles).")
+        if endpoint == "articles" and window_hours is not None:
+            raise UserError("window_hours only applies to search monitors: an articles monitor reads on from where its last check stopped.")
+        if endpoint == "search" and max_articles is not None:
+            raise UserError("max_articles only applies to articles monitors: a search monitor sends up to limit results a check.")
         params = monitor_params(
             query,
             endpoint=endpoint,
@@ -463,20 +656,44 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             exclude_languages=exclude_languages,
             exclude_countries=exclude_countries,
             exclude_sources=exclude_sources,
+            include_non_news=include_non_news,
+            search_in=search_in,
+            exclude_duplicates=exclude_duplicates,
+            top_sources=top_sources,
+            max_source_rank=max_source_rank,
+            min_words=min_words,
         )
+        schedule = schedule_fields(every_minutes, cron, timezone, new=True)
+        window = None
+        if endpoint == "search":
+            minutes = schedule["interval_seconds"] // 60 if "interval_seconds" in schedule else None
+            window = window_hours * 3600 if window_hours is not None else gap_window(minutes)
         body = drop_none(
             {
                 "name": clip(name or query, 120),
                 "endpoint": endpoint,
                 "effort": (effort or "low") if endpoint == "search" else None,
                 "params": params,
-                **schedule_fields(every_minutes, cron, timezone, new=True),
+                **schedule,
+                "window_seconds": window,
+                "max_results_per_run": max_articles,
                 "webhook_ids": webhook_ids or [],
                 "backfill": backfill,
             }
         )
         # A retry could make a second monitor, so a failed create is never resent.
-        m = await call.client.post("news", "/monitors", body, idempotent=False)
+        try:
+            m = await call.client.post("news", "/monitors", body, idempotent=False)
+        except ApiError as err:
+            if window is not None and window_hours is None and err.status == 422 and "window_seconds" in err.message:
+                raise UserError(
+                    f"{err.message.replace('window_seconds: ', '')} A search check looks back to the one before it, so checking "
+                    f"{every_text(schedule['interval_seconds'])} needs a longer look-back than that. Check more often, or "
+                    "set window_hours to what the plan allows and accept that news published between checks beyond it is missed. "
+                    "Nothing was created or charged."
+                ) from err
+            in_tool_terms(err)
+            raise
         first = "what matches from the last 2 days" if backfill else "what matches now"
         tail = (
             f"\nCost: {cost_text(m)}. The first check runs now, is billed like any check and keeps {first}; after that it "
@@ -509,13 +726,17 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         search: Annotated[str | None, Field(description="When listing: only monitors whose name or words contain this.")] = None,
         limit: Annotated[int, Field(ge=1, le=200, description="When listing: at most this many (default 50).")] = 50,
         offset: Annotated[int, Field(ge=0, description="When listing: how many to skip, for the next page.")] = 0,
+        ownership: Annotated[
+            Literal["all", "own", "shared"],
+            Field(description="When listing: all (default), own (the ones you made) or shared (the ones shared with you)."),
+        ] = "all",
         format: Annotated[Literal["text", "json"], Field(description="text (default) or json.")] = "text",
     ) -> str:
         """Show one news monitor or all of them."""
         if not monitor_id:
             if search:
                 # The API has no name search: read every page (200 a call), then filter.
-                ms, page_at = await all_news_monitors(call)
+                ms, page_at = await all_news_monitors(call, ownership)
                 needle = search.lower()
                 ms = [m for m in ms if needle in f"{m.get('name') or ''} {(m.get('params') or {}).get('q') or ''}".lower()]
                 if format == "json":
@@ -524,7 +745,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
                     return f'No news monitors match "{search}".'
                 cut = f"\nOnly the first {page_at} monitors were searched." if page_at else ""
                 return "\n".join(f"- {render_news_monitor(m)}" for m in ms) + cut
-            data = await call.client.get("news", "/monitors", {"limit": limit, "offset": offset})
+            data = await call.client.get("news", "/monitors", owned({"limit": limit, "offset": offset}, ownership))
             if format == "json":
                 return to_json(data)
             ms = (data or {}).get("results") or []
@@ -600,7 +821,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         description=(
             "Change a news monitor: pause it, resume a paused one (runs one billed check right away that catches up on what "
             "was missed, or with backfill=false only marks it as seen, free), check now (an extra billed "
-            "check every time it is called, so do not repeat it; the schedule stays as it was), rename it, change its words, schedule, effort or webhooks, or delete it (its checks, kept results "
+            "check every time it is called, so do not repeat it; the schedule stays as it was), rename it, change its words, schedule, effort, "
+            "look-back (window_hours, search), cap per check (max_articles, articles) or webhooks, or delete it (its checks, kept results "
             "and webhook links go with it). New words start it over: the results kept so far are deleted, and the next check "
             "keeps nothing, sends nothing and is free. webhook_ids replaces the set; an empty list detaches all."
         ),
@@ -622,6 +844,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         effort: Annotated[
             Literal["low", "medium", "high"] | None, Field(description="Search monitors: new effort, which sets the price of every check.")
         ] = None,
+        window_hours: WindowHours = None,
+        max_articles: MaxArticles = None,
         webhook_ids: NewsWebhookIds = None,
         clear_webhooks: Annotated[bool, Field(description="Detach every webhook (webhook_ids left out).")] = False,
         backfill: Annotated[
@@ -678,15 +902,40 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             body["webhook_ids"] = webhook_ids
         elif clear_webhooks:
             body["webhook_ids"] = []
-        if query is not None:
+        if window_hours is not None:
+            body["window_seconds"] = window_hours * 3600
+        if max_articles is not None:
+            body["max_results_per_run"] = max_articles
+        needed = gap_window(every_minutes) if window_hours is None else None
+        current: dict[str, Any] | None = None
+        if query is not None or needed is not None:
             current = await call.client.get("news", f"/monitors/{mid}")
+        if query is not None and current is not None:
             body["params"] = {**(current.get("params") or {}), "q": query}
+        widened = False
+        if needed is not None and current is not None and current.get("endpoint") != "articles":
+            # Keep the look-back as long as the new gap between checks, or the checks would miss what came out between them.
+            if int(current.get("window_seconds") or DEFAULT_WINDOW_SECONDS) < needed:
+                body["window_seconds"], widened = needed, True
         if not body:
             raise UserError("Nothing to change: give an action or fields to edit.")
-        m = await call.client.patch("news", f"/monitors/{mid}", body)
+        try:
+            m = await call.client.patch("news", f"/monitors/{mid}", body)
+        except ApiError as err:
+            if widened and err.status == 422 and "window_seconds" in err.message:
+                raise UserError(
+                    f"{err.message.replace('window_seconds: ', '')} A search check looks back to the one before it, so checking "
+                    f"{every_text((every_minutes or 0) * 60)} needs a longer look-back than that. Check more often, or "
+                    "also set window_hours to what the plan allows and accept that news published between checks beyond it is missed. "
+                    "Nothing was changed."
+                ) from err
+            in_tool_terms(err)
+            raise
         note = (
             "\nNew words start it over: the results kept so far are deleted, and the next check keeps nothing, sends nothing and is free."
             if query is not None
             else ""
         )
+        if widened:
+            note += f"\nIts look-back was raised to {span_text(int(body['window_seconds']))} so each check reaches back to the one before it."
         return f"Updated {render_news_monitor(m)}{note}"

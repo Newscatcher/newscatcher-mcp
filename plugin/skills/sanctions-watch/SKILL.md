@@ -43,7 +43,8 @@ Then: what is new this period, and open items (proposed but not adopted measures
 
 ## Keep it running
 `create_monitor(companies=[…], query="sanctions, export controls, designations", schedule={"every":"day"})`, or
-`start_research(query=…, keep_updated=true)` for a scope-wide feed.
+`start_research(query=…, keep_updated=true)` for a scope-wide feed, or a keyword alert on the scope:
+`create_news_monitor(query="<scope> AND (sanctions OR \"export controls\" OR designated)", endpoint="articles", every_minutes=60)`.
 
 ## Done when
 Each entity or scope has its sanctions news listed or "nothing found in <window>", with the official-list caveat.
