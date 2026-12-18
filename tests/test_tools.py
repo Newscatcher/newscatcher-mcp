@@ -1088,6 +1088,53 @@ async def test_news_monitor_results_name_older_checks_left_out(setup):
     assert "Item 2-4" in text and "Showing" not in text and "not shown" not in text
 
 
+async def test_news_monitor_results_say_when_a_check_sent_more_than_is_kept(setup):
+    def reply(c):
+        if c.url.split("?")[0].endswith("/runs"):
+            return {"json": {"total": 1, "count": 1, "results": [{"id": "r0", "status": "ok", "new": 200, "delivered": 200, "credits": 10}]}}
+        return {"json": kept_checks(100)}
+
+    h = setup(reply)
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Check r0 · 2026-12-09 09:00 UTC · 100 of the 200 results it sent (only the newest 100 results are kept)" in text
+    assert "Item 0-99" in text
+
+
+async def test_news_monitor_results_read_without_the_checks_counts(setup):
+    h = setup(lambda c: {"status": 500, "json": {"message": "down"}} if c.url.split("?")[0].endswith("/runs") else {"json": kept_checks(3)})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert not err and "Check r0 · 2026-12-09 09:00 UTC · 3 results" in text and "Item 0-2" in text
+
+
+async def test_articles_monitor_above_100_without_webhook_warns_what_can_be_read(setup):
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 200}
+    h = setup(lambda c: {"status": 201, "json": made})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 200})
+    assert "Only the newest 100 results are kept to read with get_news_monitor_results, and this monitor has no webhook" in text
+    assert "keep max_articles at 100" in text
+    h = setup(lambda c: {"status": 201, "json": {**made, "webhook_ids": ["w1"]}})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 200, "webhook_ids": ["w1"]})
+    assert "Only the newest 100" not in text
+    h = setup(lambda c: {"status": 201, "json": {**made, "max_results_per_run": 100}})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 100})
+    assert "Only the newest 100" not in text
+    h = setup(lambda c: {"json": made})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "max_articles": 200})
+    assert "Only the newest 100 results are kept" in text
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "name": "renamed"})
+    assert "Only the newest 100" not in text
+
+
+async def test_news_monitor_check_note_names_max_articles(setup):
+    note = "more articles than max_results_per_run (200): the newest were sent, 4670 older articles of this period were skipped"
+    run = {"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "new": 200, "delivered": 200, "credits": 10, "error": note}
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 200}
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [run]}} if c.url.split("?")[0].endswith("/runs") else {"json": made})
+    text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
+    assert "more articles than max_articles (200): the newest were sent, 4670 older articles of this period were skipped" in text
+    assert "max_results_per_run" not in text
+
+
 async def test_create_articles_monitor_sends_its_cap_and_filters_and_prices_the_cap(setup):
     made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 1000}
     h = setup(lambda c: {"status": 201, "json": made})
@@ -1124,6 +1171,7 @@ async def test_create_news_monitor_refuses_the_other_kinds_fields(setup):
     for args, words in [
         ({"max_articles": 500}, "max_articles only applies to articles monitors"),
         ({"search_in": ["title"], "min_words": 100}, "search_in, min_words only apply to articles monitors"),
+        ({"min_words": 100}, "min_words only applies to articles monitors (endpoint=articles); leave it out for a search monitor."),
         ({"endpoint": "articles", "window_hours": 24}, "window_hours only applies to search monitors"),
         ({"endpoint": "articles", "include_non_news": True}, "include_non_news only applies to search monitors"),
     ]:
