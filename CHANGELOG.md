@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-18
+
+### Fixed
+
+- `get_news_monitor_results` showed 25 results unless `limit` was given, and when the cut fell inside the latest check
+  nothing said so: a check keeps up to 100, so an agent that left `limit` out read a quarter of the check as all of it.
+  It now shows the latest check in full by default (then older checks up to 25 results in all), and every cut says
+  what was left out and which `limit` shows it: "Showing 25 of 100: limit=100 shows them all."
+- `get_monitor_updates` showed the first 25 rows or stories of a run's delivery unless `limit` was given (in json,
+  without saying so). It now shows the whole delivery by default, 200 a page; `offset` pages through a delivery as it
+  does through a feed, the text says "Showing deliveries 1-200 of 340. Next page: offset=200.", and json adds a
+  `shown` object when anything is left out. With `feed=true` a page is still 25 unless `limit` is given.
+- An articles monitor can send up to `max_articles` a check, but only the newest 100 results are kept to read. A check
+  that sent more showed as "100 results" in `get_news_monitor_results`; the check now says "100 of the 200 results it
+  sent (only the newest 100 results are kept)", from the checks' own counts. `create_news_monitor` and
+  `update_news_monitor` warn when `max_articles` is above 100 and the monitor has no webhook: every article sent is
+  billed, but only the newest 100 can be read.
+- A check's note in `get_news_monitor` names `max_articles` instead of the API's field, and is clipped at 200
+  characters instead of 120.
+- Refusing one articles-only filter on a search monitor read "min_words only apply … leave them out"; it now reads
+  "only applies … leave it out".
+
 ## [0.7.0] - 2026-12-17
 
 Uses the News API's 1.5.1 monitors (no newer version needed).

@@ -38,6 +38,10 @@ RUN_CREDITS = {"low": 1, "medium": 5, "high": 10}
 MIN_EVERY_MINUTES = 10
 MAX_EVERY_MINUTES = 21_600
 DEFAULT_EVERY_MINUTES = 1440
+# Results get_news_monitor_results shows by default past the latest check, which it always shows in full.
+RESULTS_SHOWN = 25
+# Results the API keeps per monitor for get_news_monitor_results (the newest; older ones are dropped).
+KEPT_RESULTS = 100
 # How far back a search monitor's check looks by default (the API's default window), and the margin added when the gap
 # between two checks is longer: a check looks back to the previous one, but never past this window.
 DEFAULT_WINDOW_SECONDS = 172_800
@@ -184,6 +188,24 @@ def articles_cap(m: dict[str, Any]) -> int:
     """
     cap = m.get("max_results_per_run")
     return cap if isinstance(cap, int) and cap > 0 else DEFAULT_MAX_ARTICLES
+
+
+def kept_note(m: dict[str, Any]) -> str:
+    """A warning when an articles monitor can send more a check than is kept to read, with no webhook to take the rest.
+
+    Args:
+        m (dict[str, Any]): Monitor from the API.
+
+    Returns:
+        str: A line starting with a newline, or an empty string.
+    """
+    if m.get("endpoint") != "articles" or articles_cap(m) <= KEPT_RESULTS or m.get("webhook_ids") or m.get("sharing_info"):
+        return ""
+    return (
+        f"\nOnly the newest {KEPT_RESULTS} results are kept to read with get_news_monitor_results, and this monitor has no "
+        f"webhook: a check that sends more than {KEPT_RESULTS} is billed for all it sends, but only its newest {KEPT_RESULTS} "
+        f"can be read. Add a webhook to receive every article, or keep max_articles at {KEPT_RESULTS}."
+    )
 
 
 def articles_most_credits(cap: int) -> int:
@@ -348,7 +370,7 @@ def render_run(r: dict[str, Any]) -> str:
     return (
         f"- {r.get('id')} · {when(r.get('started_at'))} · {status} · new {r.get('new') or 0}, "
         f"kept or sent {r.get('delivered') or 0} · {plural(int(r.get('credits') or 0), 'credit')}"
-        + (f" · {clip(r['error'], 120)}" if r.get("error") else "")
+        + (f" · {clip(str(r['error']).replace('max_results_per_run', 'max_articles'), 200)}" if r.get("error") else "")
     )
 
 
@@ -371,12 +393,18 @@ def render_item(item: dict[str, Any]) -> str:
     )
 
 
-def render_results(data: dict[str, Any], limit: int) -> str:
-    """The results a monitor kept, by check, latest first.
+def render_results(data: dict[str, Any], limit: int | None, sent: dict[Any, Any] | None = None) -> str:
+    """The results a monitor kept, by check, latest first, saying what is left out and how to see it.
+
+    An agent that reads the default answer must not mistake part of a check for the whole of it, so the latest check
+    is shown in full unless ``limit`` says otherwise, and every cut is named with the ``limit`` that shows the rest.
 
     Args:
-        data (dict[str, Any]): The API answer: ``checks``, ``total``, ``items_total``.
-        limit (int): Results to show in all.
+        data (dict[str, Any]): The API answer: ``checks`` (each with its ``items``), ``items_total``.
+        limit (int | None): Results to show in all; None shows the latest check in full, then older checks up to
+            ``RESULTS_SHOWN`` results in all.
+        sent (dict[Any, Any] | None): Results each check sent, by run id, when known: a check that sent more than is
+            kept says so.
 
     Returns:
         str: The text.
@@ -384,18 +412,38 @@ def render_results(data: dict[str, Any], limit: int) -> str:
     checks = (data or {}).get("checks") or []
     if not checks:
         return "Nothing kept yet. Results show here once a check finds something new."
-    head = f"{plural(int(data.get('items_total') or 0), 'result')} kept, the last 100 at most, by check, latest first."
-    out, shown = [head], 0
+    kept = sum(len(c.get("items") or []) for c in checks)
+    budget = limit if limit is not None else max(RESULTS_SHOWN, len(checks[0].get("items") or []))
+    every = min(kept, 100)
+    out, shown = [], 0
     for i, c in enumerate(checks):
-        if shown >= limit:
-            out.append(f"\n… {plural(len(checks) - i, 'older check')} not shown (raise limit).")
-            break
         items = c.get("items") or []
-        out.append(f"\nCheck {c.get('run_id')} · {when(c.get('delivered_at'))} · {plural(len(items), 'result')}")
-        for it in items[: max(limit - shown, 0)]:
-            out.append(render_item(it))
-            shown += 1
-    return "\n".join(out)
+        if shown >= budget:
+            rest = sum(len(x.get("items") or []) for x in checks[i:])
+            out.append(
+                f"\n… {plural(len(checks) - i, 'older check')} ({plural(rest, 'result')}) not shown: "
+                f"limit={every} shows everything kept."
+            )
+            break
+        part = items[: budget - shown]
+        n_sent = (sent or {}).get(c.get("run_id"))
+        size = (
+            f"{len(items)} of the {n_sent} results it sent (only the newest {KEPT_RESULTS} results are kept)"
+            if isinstance(n_sent, int) and n_sent > len(items)
+            else plural(len(items), "result")
+        )
+        out.append(f"\nCheck {c.get('run_id')} · {when(c.get('delivered_at'))} · {size}")
+        out.extend(render_item(it) for it in part)
+        shown += len(part)
+        if len(part) < len(items):
+            out.append(
+                f"… showing {len(part)} of the {len(items)} results of this check: limit={shown + len(items) - len(part)} "
+                "shows all of it."
+            )
+    head = f"{plural(int(data.get('items_total') or kept), 'result')} kept, the last 100 at most, by check, latest first."
+    if shown < kept:
+        head += f" Showing {shown} of {kept}: limit={every} shows them all."
+    return "\n".join([head, *out])
 
 
 def monitor_params(
@@ -455,7 +503,11 @@ def monitor_params(
         }
         given = [name for name, value in articles_only.items() if value]
         if given:
-            raise UserError(f"{', '.join(given)} only apply to articles monitors (endpoint=articles); leave them out for a search monitor.")
+            one = len(given) == 1
+            raise UserError(
+                f"{', '.join(given)} only {'applies' if one else 'apply'} to articles monitors (endpoint=articles); "
+                f"leave {'it' if one else 'them'} out for a search monitor."
+            )
         kind_only: dict[str, object] = {
             "limit": limit,
             "collapse": "duplicates" if group == "all" else group,
@@ -703,6 +755,7 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             tail += f" Results go to {plural(len(webhook_ids), 'webhook')}, and are kept."
         else:
             tail += " With no webhook, read the results with get_news_monitor_results."
+        tail += kept_note(m)
         tail += f"\nPage: {page_url(m.get('id'))}"
         return f"Created news monitor {render_news_monitor(m, running="first check running now")}{tail}"
 
@@ -785,8 +838,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Get news monitor results",
         description=(
             "The results a news monitor kept (the last 100 it found), grouped by check, latest first, each with source, "
-            "date and link. Works with or without webhooks. Free. Nothing is kept for the silent check after its query "
-            "was edited."
+            "date and link. The latest check is shown in full by default, and the answer says when results are left out. "
+            "Works with or without webhooks. Free. Nothing is kept for the silent check after its query was edited."
         ),
         toolset="monitors",
         api="news",
@@ -795,15 +848,24 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     async def get_news_monitor_results(
         call: Call,
         monitor_id: Annotated[str, Field(min_length=1, description="The news monitor.")],
-        limit: Annotated[int, Field(ge=1, le=100, description="Results to show (default 25).")] = 25,
-        format: Annotated[Literal["text", "json"], Field(description="text (default) or json.")] = "text",
+        limit: Annotated[
+            Annotated[int, Field(ge=1, le=100)] | None,
+            Field(description="Results to show in all (default: the whole latest check, then older checks up to 25 in all). 100 shows everything kept."),
+        ] = None,
+        format: Annotated[Literal["text", "json"], Field(description="text (default) or json (everything kept).")] = "text",
     ) -> str:
         """The results a news monitor kept."""
-        try:
-            data = await call.client.get("news", f"/monitors/{quote(monitor_id, safe='')}/results", {"limit": 100})
-        except ApiError as err:
-            if err.status < 500:
-                raise
+        mid = quote(monitor_id, safe="")
+        # The checks' own counts tell when a check sent more than is kept; reading them is free and optional.
+        data, runs = await asyncio.gather(
+            call.client.get("news", f"/monitors/{mid}/results", {"limit": 100}),
+            call.client.get("news", f"/monitors/{mid}/runs", {"limit": 100}),
+            return_exceptions=True,
+        )
+        if isinstance(data, BaseException):
+            err = data
+            if not isinstance(err, ApiError) or err.status < 500:
+                raise err
             cid = f" (Correlation-ID {err.correlation_id})" if err.correlation_id else ""
             raise UserError(
                 f"The kept results could not be read right now{cid}. The monitor itself keeps checking: get_news_monitor shows "
@@ -811,7 +873,9 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             ) from err
         if format == "json":
             return to_json(data)
-        return render_results(data, limit)
+        listed = runs.get("results") if isinstance(runs, dict) else None
+        sent = {r.get("id"): r.get("delivered") for r in listed or [] if isinstance(r, dict)}
+        return render_results(data, limit, sent)
 
     @register(
         mcp,
@@ -938,4 +1002,6 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         )
         if widened:
             note += f"\nIts look-back was raised to {span_text(int(body['window_seconds']))} so each check reaches back to the one before it."
+        if max_articles is not None or webhook_ids is not None or clear_webhooks:
+            note += kept_note(m)
         return f"Updated {render_news_monitor(m)}{note}"
