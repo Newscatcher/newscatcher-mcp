@@ -281,6 +281,53 @@ async def test_company_monitor_feed_days_narrows(setup):
     assert text == "No stories in the last 7 days."
 
 
+def delivery_run(rows=None, stories=None):
+    """A handler answering the monitor's run list and one finished run with the given delivery."""
+    run = {"run_id": "m1", "status": "succeeded", "rows": rows or [], "stories": stories or []}
+    return lambda c: {"json": run} if "/monitors/runs/" in c.url else {"json": {"runs": [{"run_id": "m1", "role": "scheduled", "status": "succeeded"}]}}
+
+
+async def test_monitor_updates_show_the_whole_delivery_by_default(setup):
+    rows = [{"company": f"C{i}", "event": "e"} for i in range(60)]
+    h = setup(delivery_run(rows=rows))
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x"})
+    assert "60 deliveries" in text and "| C0 | e |" in text and "| C59 | e |" in text
+    assert "Showing" not in text and "not shown" not in text
+
+
+async def test_monitor_updates_name_a_cut_and_the_next_page(setup):
+    rows = [{"company": f"C{i}"} for i in range(60)]
+    h = setup(delivery_run(rows=rows))
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "limit": 25})
+    assert "Showing deliveries 1-25 of 60. Next page: offset=25." in text
+    assert "| C24 |" in text and "| C25 |" not in text
+    assert "… 35 more not shown: offset=25 shows the next page." in text
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "limit": 25, "offset": 50})
+    assert "Showing deliveries 51-60 of 60." in text and "Next page" not in text and "| C59 |" in text and "| C49 |" not in text
+
+
+async def test_monitor_updates_page_a_large_delivery_by_200(setup):
+    stories = [{"company": "a.com", "update": False, "story": {"headline": f"Story {i}", "summary": "s"}} for i in range(250)]
+    h = setup(delivery_run(stories=stories))
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x"})
+    assert "Showing deliveries 1-200 of 250. Next page: offset=200." in text and "Story 199" in text and "Story 200" not in text
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "offset": 200})
+    assert "Showing deliveries 201-250 of 250." in text and "Story 249" in text and "Story 199" not in text
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "offset": 300})
+    assert "No deliveries past offset 300; this run delivered 250." in text
+
+
+async def test_monitor_updates_json_says_what_it_left_out(setup):
+    rows = [{"company": f"C{i}"} for i in range(60)]
+    h = setup(delivery_run(rows=rows))
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "format": "json"})
+    whole = json.loads(text)
+    assert len(whole["rows"]) == 60 and "shown" not in whole
+    text, _ = await h.call("get_monitor_updates", {"monitor_id": "x", "format": "json", "limit": 25})
+    part = json.loads(text)
+    assert len(part["rows"]) == 25 and part["shown"] == {"offset": 0, "count": 25, "of": 60, "next_offset": 25}
+
+
 # ---------------------------------------------------------------- errors and retries
 
 
@@ -992,6 +1039,188 @@ async def test_get_news_monitor_results_groups_by_check(setup):
     h = setup(lambda c: {"json": {"total": 1, "items_total": 1, "count": 1, "checks": [{"run_id": "r1", "delivered_at": "2026-12-09T09:00:03Z", "count": 1, "items": [item]}]}})
     text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
     assert "1 result kept" in text and "Check r1" in text and "Tesla recalls cars" in text and "https://example.com/a" in text
+
+
+def kept_checks(*sizes):
+    """A results answer with one check per size, latest first, each item titled by check and position."""
+    checks = [
+        {
+            "run_id": f"r{k}",
+            "delivered_at": "2026-12-09T09:00:03Z",
+            "count": n,
+            "items": [{"id": f"{k}-{i}", "title": f"Item {k}-{i}", "url": f"https://example.com/{k}/{i}"} for i in range(n)],
+        }
+        for k, n in enumerate(sizes)
+    ]
+    return {"total": len(checks), "items_total": sum(sizes), "count": len(checks), "checks": checks}
+
+
+async def test_news_monitor_results_show_the_whole_latest_check_by_default(setup):
+    h = setup(lambda c: {"json": kept_checks(100)})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Item 0-0" in text and "Item 0-99" in text
+    assert "Showing" not in text and "not shown" not in text and "showing" not in text
+
+
+async def test_news_monitor_results_name_a_cut_inside_a_check(setup):
+    h = setup(lambda c: {"json": kept_checks(100)})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1", "limit": 25})
+    assert text.splitlines()[0].endswith("Showing 25 of 100: limit=100 shows them all.")
+    assert "Item 0-24" in text and "Item 0-25" not in text
+    assert "… showing 25 of the 100 results of this check: limit=100 shows all of it." in text
+
+
+async def test_news_monitor_results_default_adds_older_checks_up_to_25(setup):
+    h = setup(lambda c: {"json": kept_checks(3, 40)})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Item 0-2" in text and "Item 1-21" in text and "Item 1-22" not in text
+    assert "Showing 25 of 43: limit=43 shows them all." in text
+    assert "… showing 22 of the 40 results of this check: limit=43 shows all of it." in text
+
+
+async def test_news_monitor_results_name_older_checks_left_out(setup):
+    h = setup(lambda c: {"json": kept_checks(30, 10, 5)})
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Item 0-29" in text and "Item 1-0" not in text
+    assert "… 2 older checks (15 results) not shown: limit=45 shows everything kept." in text
+    assert "Showing 30 of 45" in text
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1", "limit": 100})
+    assert "Item 2-4" in text and "Showing" not in text and "not shown" not in text
+
+
+async def test_news_monitor_results_say_when_a_check_sent_more_than_is_kept(setup):
+    def reply(c):
+        if c.url.split("?")[0].endswith("/runs"):
+            return {"json": {"total": 1, "count": 1, "results": [{"id": "r0", "status": "ok", "new": 200, "delivered": 200, "credits": 10}]}}
+        return {"json": kept_checks(100)}
+
+    h = setup(reply)
+    text, _ = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert "Check r0 · 2026-12-09 09:00 UTC · 100 of the 200 results it sent (only the newest 100 results are kept)" in text
+    assert "Item 0-99" in text
+
+
+async def test_news_monitor_results_read_without_the_checks_counts(setup):
+    h = setup(lambda c: {"status": 500, "json": {"message": "down"}} if c.url.split("?")[0].endswith("/runs") else {"json": kept_checks(3)})
+    text, err = await h.call("get_news_monitor_results", {"monitor_id": "nm1"})
+    assert not err and "Check r0 · 2026-12-09 09:00 UTC · 3 results" in text and "Item 0-2" in text
+
+
+async def test_articles_monitor_above_100_without_webhook_warns_what_can_be_read(setup):
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 200}
+    h = setup(lambda c: {"status": 201, "json": made})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 200})
+    assert "Only the newest 100 results are kept to read with get_news_monitor_results, and this monitor has no webhook" in text
+    assert "keep max_articles at 100" in text
+    h = setup(lambda c: {"status": 201, "json": {**made, "webhook_ids": ["w1"]}})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 200, "webhook_ids": ["w1"]})
+    assert "Only the newest 100" not in text
+    h = setup(lambda c: {"status": 201, "json": {**made, "max_results_per_run": 100}})
+    text, _ = await h.call("create_news_monitor", {"query": "recall", "endpoint": "articles", "max_articles": 100})
+    assert "Only the newest 100" not in text
+    h = setup(lambda c: {"json": made})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "max_articles": 200})
+    assert "Only the newest 100 results are kept" in text
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "name": "renamed"})
+    assert "Only the newest 100" not in text
+
+
+async def test_news_monitor_check_note_names_max_articles(setup):
+    note = "more articles than max_results_per_run (200): the newest were sent, 4670 older articles of this period were skipped"
+    run = {"id": "r1", "started_at": "2026-12-09T09:00:00Z", "status": "ok", "new": 200, "delivered": 200, "credits": 10, "error": note}
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 200}
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [run]}} if c.url.split("?")[0].endswith("/runs") else {"json": made})
+    text, _ = await h.call("get_news_monitor", {"monitor_id": "nm1"})
+    assert "more articles than max_articles (200): the newest were sent, 4670 older articles of this period were skipped" in text
+    assert "max_results_per_run" not in text
+
+
+async def test_create_articles_monitor_sends_its_cap_and_filters_and_prices_the_cap(setup):
+    made = {**NEWS_MONITOR, "endpoint": "articles", "effort": None, "params": {"q": "recall"}, "max_results_per_run": 1000}
+    h = setup(lambda c: {"status": 201, "json": made})
+    text, err = await h.call("create_news_monitor", {
+        "query": "recall", "endpoint": "articles", "max_articles": 1000, "search_in": ["title"], "exclude_duplicates": True,
+        "top_sources": "top 100 US", "max_source_rank": 5000, "min_words": 200,
+    })
+    assert not err
+    body = h.calls[0].body
+    assert body["max_results_per_run"] == 1000 and "window_seconds" not in body
+    assert body["params"] == {
+        "q": "recall", "search_in": ["title"], "exclude_duplicates": True, "predefined_sources": "top 100 US",
+        "to_rank": 5000, "word_count_min": 200,
+    }
+    assert "articles (up to 1,000 a check)" in text and "a check sends at most 1,000, so at most 50 credits" in text
+
+
+async def test_create_search_monitor_covers_a_long_gap_between_checks(setup):
+    h = setup(lambda c: {"status": 201, "json": NEWS_MONITOR})
+    await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080})
+    assert h.calls[-1].body["window_seconds"] == 10080 * 60 + 600
+    await h.call("create_news_monitor", {"query": "x"})
+    assert "window_seconds" not in h.calls[-1].body
+    await h.call("create_news_monitor", {"query": "x", "cron": "0 9 * * MON"})
+    assert "window_seconds" not in h.calls[-1].body
+    await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080, "window_hours": 72})
+    assert h.calls[-1].body["window_seconds"] == 72 * 3600
+    await h.call("create_news_monitor", {"query": "x", "include_non_news": True})
+    assert h.calls[-1].body["params"]["content_type"] == "all"
+
+
+async def test_create_news_monitor_refuses_the_other_kinds_fields(setup):
+    h = setup()
+    for args, words in [
+        ({"max_articles": 500}, "max_articles only applies to articles monitors"),
+        ({"search_in": ["title"], "min_words": 100}, "search_in, min_words only apply to articles monitors"),
+        ({"min_words": 100}, "min_words only applies to articles monitors (endpoint=articles); leave it out for a search monitor."),
+        ({"endpoint": "articles", "window_hours": 24}, "window_hours only applies to search monitors"),
+        ({"endpoint": "articles", "include_non_news": True}, "include_non_news only applies to search monitors"),
+    ]:
+        text, err = await h.call("create_news_monitor", {"query": "x", **args})
+        assert err and words in text
+    assert not h.calls
+
+
+async def test_create_news_monitor_explains_a_gap_the_plan_cannot_look_back_over(setup):
+    h = setup(lambda c: {"status": 422, "json": {"message": "window_seconds: your plan searches up to 3 days back."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "every_minutes": 10080})
+    assert err and "your plan searches up to 3 days back." in text and "window_hours" in text and "Nothing was created" in text
+    assert len(h.calls) == 1
+
+
+async def test_news_monitor_errors_use_the_tools_parameter_names(setup):
+    h = setup(lambda c: {"status": 403, "json": {"message": "max_results_per_run: your plan reads at most 1000 articles per run."}})
+    text, err = await h.call("create_news_monitor", {"query": "x", "endpoint": "articles", "max_articles": 5000})
+    assert err and "max_articles: your plan reads at most 1000" in text and "max_results_per_run" not in text
+
+
+async def test_get_news_monitor_lists_by_ownership(setup):
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [NEWS_MONITOR]}})
+    await h.call("get_news_monitor", {"ownership": "shared"})
+    assert "ownership=shared" in h.calls[-1].url
+    await h.call("get_news_monitor", {})
+    assert "ownership" not in h.calls[-1].url
+    await h.call("get_news_monitor", {"search": "nvidia", "ownership": "own"})
+    assert "ownership=own" in h.calls[-1].url
+
+
+async def test_update_news_monitor_keeps_the_look_back_as_long_as_the_new_gap(setup):
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    text, _ = await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 10080})
+    assert [c.method for c in h.calls] == ["GET", "PATCH"]
+    assert h.calls[-1].body == {"interval_seconds": 604800, "window_seconds": 605400} and "look-back was raised to 7 days" in text
+    # An articles monitor has no window; an hourly one needs no wider window, so nothing is read first.
+    h = setup(lambda c: {"json": {**NEWS_MONITOR, "endpoint": "articles", "effort": None}})
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 10080, "max_articles": 2000})
+    assert h.calls[-1].body == {"interval_seconds": 604800, "max_results_per_run": 2000}
+    h = setup(lambda c: {"json": NEWS_MONITOR})
+    await h.call("update_news_monitor", {"monitor_id": "nm1", "every_minutes": 60, "window_hours": 6})
+    assert [c.method for c in h.calls] == ["PATCH"] and h.calls[0].body == {"interval_seconds": 3600, "window_seconds": 21600}
+
+
+async def test_a_search_monitor_with_a_longer_look_back_says_so(setup):
+    h = setup(lambda c: {"json": {"total": 1, "count": 1, "results": [{**NEWS_MONITOR, "window_seconds": 605400}]}})
+    text, _ = await h.call("get_news_monitor", {})
+    assert "search (low effort, looks back 7 days)" in text
 
 
 async def test_get_news_monitor_results_empty(setup):

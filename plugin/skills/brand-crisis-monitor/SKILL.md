@@ -8,8 +8,8 @@ description: "Use when the user wants to monitor a brand, company, product or ex
 Is negative coverage starting, spreading or fading, how big is it, and what exactly is being said, with numbers and
 sources.
 
-Runs on the NewsCatcher MCP tools (`search_news`, `get_story`, `count_articles`, `list_articles`, `create_monitor`). If
-missing, see the `newscatcher` skill.
+Runs on the NewsCatcher MCP tools (`search_news`, `get_story`, `count_articles`, `list_articles`, `create_monitor`,
+`create_news_monitor`). If missing, see the `newscatcher` skill.
 
 ## First
 - Brand, company, product or person not named ("our CEO")? Ask for the name (and the issue, if unclear) and stop.
@@ -48,6 +48,7 @@ Tone: described from headlines, with 2–3 headline examples (counts are topic m
 Options: respond · keep monitoring · escalate, each with one line on when it fits
 ```
 For ongoing watching, on request: `create_monitor(companies=["<domain>"], query="<issue words>, controversy, backlash, boycott, lawsuit, recall", schedule={"every": "day", "at": "07:00", "tz": "<tz>"})`.
+For a cheaper keyword alert on the issue itself: `create_news_monitor(query="<Brand> AND (<issue words>)", endpoint="articles", search_in=["title"], cron="0 7 * * *", timezone="<tz>")`.
 
 ## Quality bar
 - Report plainly: only what the tool results say. No added causes, motives or labels ("main driver", "full licence",

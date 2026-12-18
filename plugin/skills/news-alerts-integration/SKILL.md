@@ -12,7 +12,8 @@ Uses the REST APIs directly; set `NEWSCATCHER_API_KEY` in the environment (never
 - Header: `x-api-key: $NEWSCATCHER_API_KEY`.
 
 ## Ask first (only what you can't infer)
-- What to alert on: a company monitor (stories per company), a dataset monitor (new table rows), or a keyword query.
+- What to alert on: a company monitor (stories per company), a dataset monitor (new table rows), or a keyword query
+  (a news monitor).
 - Where to send (Slack incoming webhook, email, HTTP endpoint), how often, and where the code runs (cron, serverless).
 
 ## Pick the source
@@ -20,11 +21,13 @@ Uses the REST APIs directly; set `NEWSCATCHER_API_KEY` in the environment (never
 |---|---|---|
 | Companies | `create_monitor(companies=[…] or company_list_id=…)` (or POST `/monitors`) | GET `/monitors/{id}/runs?limit=5`, then GET `/monitors/runs/{run_id}`: `stories[]` (each `story`, `company`, `update`) |
 | A research table | `create_monitor(from_run_id=…)` | GET `/monitors/runs/{run_id}`: `rows[]` with `change` = new or update |
-| Keywords | nothing | POST `/news-api/articles` with `from_date` = last check, `sort_by="published_at"` |
+| Keywords | `create_news_monitor(query=…, endpoint="articles")` (or POST `/news-api/monitors`) | GET `/news-api/monitors/{id}/results`: `checks[]`, each with `run_id` and `items[]` (articles), latest first |
+| Keywords, no monitor | nothing | POST `/news-api/articles` with `from_date` = last check, `sort_by="published_at"` |
 
 No code needed for push: add a webhook (HTTP endpoint, Slack or Teams) on the NewsCatcher Platform's Webhooks page and
 pass its id as `webhook_ids` to `create_monitor` (or POST `/monitors`); every run that finds something new is sent to it
-(`agent_monitor_results_ready`). Write code when the user wants their own formatting, dedup or destination: poll on the
+(`agent_monitor_results_ready`). The same goes for `create_news_monitor(webhook_ids=[…])`: each check's new articles are
+sent to the webhook. Write code when the user wants their own formatting, dedup or destination: poll on the
 monitor's schedule (a little after its run time) and remember the last run id you processed.
 
 ## Code (Python, Slack)
