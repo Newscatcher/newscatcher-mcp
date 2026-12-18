@@ -28,6 +28,12 @@ from src.tools.params import (
 )
 
 
+# A page of a monitor's feed (feed=true) unless limit says otherwise.
+FEED_PAGE = 25
+# The most deliveries of one run shown at once; past it the answer pages with offset.
+DELIVERY_PAGE = 200
+
+
 def render_monitor(m: dict[str, Any]) -> str:
     """One monitor in one line.
 
@@ -290,7 +296,7 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Get monitor updates",
         description=(
             "What a monitor delivered: the new (or grown) rows or stories of its latest run, or of a given run_id, each "
-            "marked new or update. "
+            "marked new or update, all of them by default (200 a page, the answer says when there are more). "
             "feed=true instead pages through everything the monitor has: a company monitor's story feed (from where it "
             "starts; `days` narrows it), a dataset monitor's rows. Free. For a news monitor use get_news_monitor_results."
         ),
@@ -307,20 +313,24 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
             Annotated[int, Field(ge=1)] | None,
             Field(description="With feed=true on a company monitor: only stories of the last `days` (default: the whole feed)."),
         ] = None,
-        offset: Annotated[int, Field(ge=0, description="With feed=true: stories or rows to skip, for the next page.")] = 0,
-        limit: Annotated[int, Field(ge=1, le=200, description="Rows or stories to show (default 25).")] = 25,
+        offset: Annotated[int, Field(ge=0, description="Stories or rows to skip, for the next page.")] = 0,
+        limit: Annotated[
+            Annotated[int, Field(ge=1, le=200)] | None,
+            Field(description="Rows or stories to show (default: the run's whole delivery, 200 a page; with feed=true, 25 a page)."),
+        ] = None,
         format: Literal["text", "json"] = "text",
     ) -> str:
         """Deliveries of a monitor run, or one page of a monitor's feed (a company monitor's stories, a dataset monitor's rows)."""
         mid = quote(monitor_id, safe="")
         if feed:
+            page = limit or FEED_PAGE
             m = await call.client.get("agent", f"/monitors/{mid}")
             if m.get("kind") == "dataset":
-                data = await call.client.get("agent", f"/monitors/{mid}/rows", {"limit": limit, "offset": offset})
+                data = await call.client.get("agent", f"/monitors/{mid}/rows", {"limit": page, "offset": offset})
                 if format == "json":
                     return to_json(data)
                 return render_rows_page(data, offset)
-            params = drop_none({"days": days, "limit": limit, "offset": offset})
+            params = drop_none({"days": days, "limit": page, "offset": offset})
             data = await call.client.get("agent", f"/monitors/{mid}/stories", params)
             if format == "json":
                 return to_json(data)
@@ -350,9 +360,14 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
         r = await call.client.get("agent", f"/monitors/runs/{quote(str(run_id), safe='')}")
         rows = r.get("rows") or []
         stories = r.get("stories") or []
-        if format == "json":
-            return to_json({**r, "rows": rows[:limit], "stories": stories[:limit]})
         n = len(rows) or len(stories)
+        end = min(offset + (limit or DELIVERY_PAGE), n)
+        cut = offset > 0 or end < n
+        if format == "json":
+            out = {**r, "rows": rows[offset:end], "stories": stories[offset:end]}
+            if cut:
+                out["shown"] = {"offset": offset, "count": max(end - offset, 0), "of": n, "next_offset": end if end < n else None}
+            return to_json(out)
         head = (
             f"Monitor run {r.get('run_id')} · {r.get('status')} · {when(r.get('finished_at') or r.get('created_at'))}"
             + (f" · covers {r['window_from']} → {r.get('window_to')}" if r.get("window_from") else "")
@@ -371,16 +386,22 @@ def register_monitor_tools(mcp: FastMCP, config: Config) -> None:
             )
         if not n:
             return f"{head}{cov}\nNothing new in this run."
+        if offset >= n:
+            return f"{head}{cov}\nNo deliveries past offset {offset}; this run delivered {n}."
+        span = ""
+        if cut:
+            span = f"\nShowing deliveries {offset + 1}-{end} of {n}." + (f" Next page: offset={end}." if end < n else "")
+        more = f"\n… {n - end} more not shown: offset={end} shows the next page." if end < n else ""
         if rows:
             cols = [c for c in (r.get("columns") or list(rows[0].keys())) if c not in ("rank", "origin", "related_company", "domain")]
-            return f"{head}{cov}\n{table(cols, rows[:limit], 140)}" + (f"\n… {len(rows) - limit} more (raise limit)." if len(rows) > limit else "")
+            return f"{head}{cov}{span}\n{table(cols, rows[offset:end], 140)}{more}"
         return (
-            f"{head}{cov}\n"
+            f"{head}{cov}{span}\n"
             + "\n".join(
                 story_line({**(x.get("story") or x), "domain": x.get("company") or (x.get("story") or {}).get("domain")}, x.get("update"))
-                for x in stories[:limit]
+                for x in stories[offset:end]
             )
-            + (f"\n… {len(stories) - limit} more (raise limit)." if len(stories) > limit else "")
+            + more
         )
 
     @register(

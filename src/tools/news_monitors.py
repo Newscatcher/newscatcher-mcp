@@ -38,6 +38,8 @@ RUN_CREDITS = {"low": 1, "medium": 5, "high": 10}
 MIN_EVERY_MINUTES = 10
 MAX_EVERY_MINUTES = 21_600
 DEFAULT_EVERY_MINUTES = 1440
+# Results get_news_monitor_results shows by default past the latest check, which it always shows in full.
+RESULTS_SHOWN = 25
 # How far back a search monitor's check looks by default (the API's default window), and the margin added when the gap
 # between two checks is longer: a check looks back to the previous one, but never past this window.
 DEFAULT_WINDOW_SECONDS = 172_800
@@ -371,12 +373,16 @@ def render_item(item: dict[str, Any]) -> str:
     )
 
 
-def render_results(data: dict[str, Any], limit: int) -> str:
-    """The results a monitor kept, by check, latest first.
+def render_results(data: dict[str, Any], limit: int | None) -> str:
+    """The results a monitor kept, by check, latest first, saying what is left out and how to see it.
+
+    An agent that reads the default answer must not mistake part of a check for the whole of it, so the latest check
+    is shown in full unless ``limit`` says otherwise, and every cut is named with the ``limit`` that shows the rest.
 
     Args:
-        data (dict[str, Any]): The API answer: ``checks``, ``total``, ``items_total``.
-        limit (int): Results to show in all.
+        data (dict[str, Any]): The API answer: ``checks`` (each with its ``items``), ``items_total``.
+        limit (int | None): Results to show in all; None shows the latest check in full, then older checks up to
+            ``RESULTS_SHOWN`` results in all.
 
     Returns:
         str: The text.
@@ -384,18 +390,32 @@ def render_results(data: dict[str, Any], limit: int) -> str:
     checks = (data or {}).get("checks") or []
     if not checks:
         return "Nothing kept yet. Results show here once a check finds something new."
-    head = f"{plural(int(data.get('items_total') or 0), 'result')} kept, the last 100 at most, by check, latest first."
-    out, shown = [head], 0
+    kept = sum(len(c.get("items") or []) for c in checks)
+    budget = limit if limit is not None else max(RESULTS_SHOWN, len(checks[0].get("items") or []))
+    every = min(kept, 100)
+    out, shown = [], 0
     for i, c in enumerate(checks):
-        if shown >= limit:
-            out.append(f"\n… {plural(len(checks) - i, 'older check')} not shown (raise limit).")
-            break
         items = c.get("items") or []
+        if shown >= budget:
+            rest = sum(len(x.get("items") or []) for x in checks[i:])
+            out.append(
+                f"\n… {plural(len(checks) - i, 'older check')} ({plural(rest, 'result')}) not shown: "
+                f"limit={every} shows everything kept."
+            )
+            break
+        part = items[: budget - shown]
         out.append(f"\nCheck {c.get('run_id')} · {when(c.get('delivered_at'))} · {plural(len(items), 'result')}")
-        for it in items[: max(limit - shown, 0)]:
-            out.append(render_item(it))
-            shown += 1
-    return "\n".join(out)
+        out.extend(render_item(it) for it in part)
+        shown += len(part)
+        if len(part) < len(items):
+            out.append(
+                f"… showing {len(part)} of the {len(items)} results of this check: limit={shown + len(items) - len(part)} "
+                "shows all of it."
+            )
+    head = f"{plural(int(data.get('items_total') or kept), 'result')} kept, the last 100 at most, by check, latest first."
+    if shown < kept:
+        head += f" Showing {shown} of {kept}: limit={every} shows them all."
+    return "\n".join([head, *out])
 
 
 def monitor_params(
@@ -785,8 +805,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         title="Get news monitor results",
         description=(
             "The results a news monitor kept (the last 100 it found), grouped by check, latest first, each with source, "
-            "date and link. Works with or without webhooks. Free. Nothing is kept for the silent check after its query "
-            "was edited."
+            "date and link. The latest check is shown in full by default, and the answer says when results are left out. "
+            "Works with or without webhooks. Free. Nothing is kept for the silent check after its query was edited."
         ),
         toolset="monitors",
         api="news",
@@ -795,8 +815,11 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
     async def get_news_monitor_results(
         call: Call,
         monitor_id: Annotated[str, Field(min_length=1, description="The news monitor.")],
-        limit: Annotated[int, Field(ge=1, le=100, description="Results to show (default 25).")] = 25,
-        format: Annotated[Literal["text", "json"], Field(description="text (default) or json.")] = "text",
+        limit: Annotated[
+            Annotated[int, Field(ge=1, le=100)] | None,
+            Field(description="Results to show in all (default: the whole latest check, then older checks up to 25 in all). 100 shows everything kept."),
+        ] = None,
+        format: Annotated[Literal["text", "json"], Field(description="text (default) or json (everything kept).")] = "text",
     ) -> str:
         """The results a news monitor kept."""
         try:
