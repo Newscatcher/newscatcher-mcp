@@ -122,6 +122,43 @@ async def test_search_news_maps_friendly_params(setup):
     assert c.headers["user-agent"].startswith("newscatcher-mcp/")
 
 
+@pytest.mark.parametrize(
+    ("given", "sent"),
+    [
+        ("2w", "14d"), ("1 week", "7d"), ("past week", "7d"), ("last 3 days", "3d"), ("the past 24 hours", "24h"),
+        ("24 hrs", "24h"), ("15 mins", "15m"), ("1mo", "30d"), ("7d", "7d"), ("2H", "2h"),
+        ("since March", "since March"), ("0d", "0d"),
+    ],
+)
+def test_search_news_window_is_written_the_way_the_api_reads_it(given, sent):
+    from src.tools.news import clamp_window
+
+    assert clamp_window(given) == (sent, None)
+
+
+async def test_search_news_sends_a_converted_window(setup):
+    h = setup(lambda c: {"json": {"effort": "medium", "count": 0, "results": [], "window": {}}})
+    await h.call("search_news", {"query": "x", "window": "2 weeks"})
+    assert h.calls[0].body["search_window"] == "14d"
+
+
+async def test_retired_llm_model_argument_is_ignored(setup):
+    """Clients holding a tool list from before llm_model was removed still send it: the call must work."""
+    h = setup(lambda c: {"json": {"effort": "medium", "count": 0, "results": [], "window": {}}})
+    text, err = await h.call("search_news", {"query": "x", "llm_model": "some-model"})
+    assert not err, text
+    assert "llm_model" not in h.calls[0].body
+    async with Client(h.mcp) as c:
+        assert not any("llm_model" in json.dumps(t.inputSchema) for t in await c.list_tools())
+
+
+async def test_unknown_arguments_are_still_refused(setup):
+    h = setup()
+    text, err = await h.call("search_news", {"query": "x", "sort_by": "date"})
+    assert err and "sort_by" in text
+    assert not h.calls
+
+
 async def test_list_articles_count_only(setup):
     h = setup(lambda c: {"json": {"query": "q", "total_hits": 1234, "window": {"from": "2026-10-01T00:00:00Z", "to": "2026-11-01T00:00:00Z"}, "results": [{"title": "t"}]}})
     text, _ = await h.call("list_articles", {"query": "q", "count_only": True, "sort": "oldest"})

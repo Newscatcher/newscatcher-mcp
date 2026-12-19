@@ -75,6 +75,11 @@ def _invalid_arguments(err: pydantic.ValidationError) -> str:
     return "Invalid arguments: " + "; ".join(parts)
 
 
+# Arguments no tool takes any more that clients holding an older tool list still send: dropped before validation
+# so those calls work. Never listed in any schema.
+RETIRED_ARGUMENTS = ("llm_model",)
+
+
 class ToolsetMiddleware(Middleware):
     """Shows only the toolsets this connection asked for (``?tools=``) and returns readable input errors."""
 
@@ -103,7 +108,7 @@ class ToolsetMiddleware(Middleware):
         return [t for t in tools if _toolset(t) in allowed]
 
     async def on_call_tool(self, context: MiddlewareContext[Any], call_next: CallNext[Any, ToolResult]) -> ToolResult:
-        """Refuse tools outside the connection's toolsets and turn validation errors into isError results.
+        """Drop retired arguments, refuse tools outside the connection's toolsets and turn validation errors into isError results.
 
         Args:
             context (MiddlewareContext[Any]): Request context.
@@ -114,6 +119,10 @@ class ToolsetMiddleware(Middleware):
         """
         allowed = request_toolsets(self.config)
         name = getattr(context.message, "name", "")
+        arguments = getattr(context.message, "arguments", None)
+        if isinstance(arguments, dict):
+            for retired in RETIRED_ARGUMENTS:
+                arguments.pop(retired, None)
         if context.fastmcp_context is not None:
             tool = await context.fastmcp_context.fastmcp.get_tool(name)
             if tool is not None and _toolset(tool) not in allowed:

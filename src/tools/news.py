@@ -880,11 +880,17 @@ def render_articles(d: dict[str, Any], count_only: bool) -> str:
     return f"{head}\n" + "\n".join(items) + nxt
 
 
-_WINDOW = re.compile(r"^(\d+)\s*(m|min|minutes?|h|hours?|d|days?|w|weeks?|mo|months?|y|years?)$")
+_WINDOW = re.compile(
+    r"^(?:(?:the\s+)?(?:last|past)\s+)?(\d+)?\s*"
+    r"(m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?|mo|months?|y|yrs?|years?)$"
+)
 
 
 def clamp_window(w: str | None) -> tuple[str | None, str | None]:
-    """search_news covers the last 30 days: cut longer windows instead of failing, and say so.
+    """Write a window the way the API reads it (``15m``, ``2h``, ``7d``) and cut it to the 30 days search_news covers.
+
+    Recognised forms (``2w``, ``1 week``, ``24 hours``, ``last 3 days``, ``past week``) are rewritten; anything else
+    is sent as given, so the API's own message explains it.
 
     Args:
         w (str | None): The window as given.
@@ -894,10 +900,10 @@ def clamp_window(w: str | None) -> tuple[str | None, str | None]:
     """
     if not w:
         return None, None
-    m = _WINDOW.match(w.strip().lower())
-    if not m:
+    m = _WINDOW.match(" ".join(w.strip().lower().split()))
+    if not m or m.group(1) == "0":
         return w, None
-    n, u = int(m.group(1)), m.group(2)
+    n, u = int(m.group(1) or 1), m.group(2)
     if u.startswith("mo"):
         days = n * 30
     elif u.startswith("y"):
@@ -906,11 +912,13 @@ def clamp_window(w: str | None) -> tuple[str | None, str | None]:
         days = n * 7
     elif u.startswith("d"):
         days = n
+    elif u.startswith("h"):
+        return f"{n}h", None
     else:
-        days = 0
+        return f"{n}m", None
     if days > 30:
         return "30d", f'Window "{w}" cut to the last 30 days, the most search_news covers; for older news use list_articles with from/to.'
-    return w, None
+    return f"{days}d", None
 
 
 _REL = re.compile(r"^(\d+)\s*(d|day|days|h|hour|hours|w|week|weeks)(\s+ago)?$")
