@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-19
+
+No newer API version needed.
+
+### Fixed
+
+- `search_news` writes the `window` the way the API reads it: `2w` and `2 weeks` become `14d`, `past week` `7d`,
+  `the past 24 hours` `24h`, `15 mins` `15m`. Before, only windows over 30 days were rewritten; other forms went
+  through unchanged, and the API refused those it does not read. A window the server does not recognise is still sent as given, so
+  the API's message explains it.
+- Clients that listed the tools before 0.6.10 removed `llm_model` still send it, and strict validation refused every
+  such call. The argument is now dropped before validation; it stays out of every tool's schema, and any other
+  unknown argument is still refused.
+
+### Added
+
+- Analytics events carry the call's intent, built on the server from the call itself: the tool and the choices it
+  was called with (enum values, numbers, booleans, list lengths), e.g. `search_news: query, effort=high, limit=20,
+  sources (2)`. Free text such as queries, names or dates is named but never copied. No parameter is added to any
+  tool and nothing asks the model for it.
+
 ## [0.7.1] - 2026-12-18
 
 ### Fixed

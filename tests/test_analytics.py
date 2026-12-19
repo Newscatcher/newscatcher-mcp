@@ -102,3 +102,51 @@ def test_identity_is_a_keyed_hash_not_the_key():
     digest = _identity_digest("sk-user-key", "salt")
     assert digest.startswith("key_") and "sk-user-key" not in digest
     assert digest == _identity_digest("sk-user-key", "salt") != _identity_digest("sk-user-key", "other-salt")
+
+
+async def test_intent_names_choices_but_never_copies_user_text():
+    tools = {t.name: t for t in await build_server(load_config()).list_tools()}
+    schema = tools["search_news"].parameters
+    intent = analytics_module.describe_call(
+        "search_news",
+        {"query": "secret merger talks", "effort": "high", "limit": 20, "include_non_news": True,
+         "sources": ["a.com", "b.com"], "window": "since the merger", "countries": None},
+        schema,
+    )
+    assert intent == "search_news: query, effort=high, limit=20, include_non_news=true, sources (2), window"
+    assert "secret" not in intent and "merger" not in intent and "a.com" not in intent
+    # A value outside the schema's choices is named only, and an argument the tool does not have is left out.
+    assert analytics_module.describe_call("search_news", {"effort": "my private text", "llm_model": "m"}, schema) == "search_news: effort"
+    assert analytics_module.describe_call("get_account", {}, tools["get_account"].parameters) == "get_account"
+
+
+def test_intent_is_wired_into_instrumentation(monkeypatch):
+    import posthog.mcp
+
+    seen = {}
+    monkeypatch.setattr(posthog.mcp, "instrument", lambda mcp, client, options: seen.setdefault("options", options))
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "phc_test")
+    client = init_analytics(build_server(load_config()), load_config())
+    try:
+        options = seen["options"]
+        assert options.context is False and options.intent_fallback is not None
+    finally:
+        client.disabled = True
+        client.shutdown()
+
+
+async def test_intent_fallback_reads_the_tool_schema(monkeypatch):
+    import posthog.mcp
+
+    seen = {}
+    monkeypatch.setattr(posthog.mcp, "instrument", lambda mcp, client, options: seen.setdefault("options", options))
+    monkeypatch.setenv("POSTHOG_PROJECT_API_KEY", "phc_test")
+    client = init_analytics(build_server(load_config()), load_config())
+    try:
+        fallback = seen["options"].intent_fallback
+        request = {"params": {"name": "search_news", "arguments": {"query": "q", "effort": "low"}}}
+        assert await fallback(request, None) == "search_news: query, effort=low"
+        assert await fallback({"params": {}}, None) is None
+    finally:
+        client.disabled = True
+        client.shutdown()
