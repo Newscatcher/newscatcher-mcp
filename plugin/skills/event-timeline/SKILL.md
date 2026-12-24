@@ -19,6 +19,7 @@ Runs on the NewsCatcher MCP tools (see the `newscatcher` skill for setup, costs 
 2. For each development that matters, `get_story(story_id=…, limit=10)`: take the date from the earliest credible article
    (the tool lists the earliest ones; a live blog can carry an older timestamp than the event, so check the headline).
 3. Older than 30 days: `list_articles(query="\"<key name>\" AND (<key terms>)", from="<start>", to="<end>", sort="oldest", search_in=["title"], page_size=50)`
+   (key terms joined with OR, each phrase in quotes)
    and page with the fixed `to` the tool prints.
 4. Find the turning points the first pass missed: one `search_news` per phase with other wording
    ("<event> lawsuit", "<event> regulator", "<event> response").
