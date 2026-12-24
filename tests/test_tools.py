@@ -444,9 +444,13 @@ async def test_fixes_model_mistakes_before_they_cost_a_call(setup):
     "electric cars OR EV",
     "supply and demand OR prices",
     '"Acme" AND (job cuts OR layoffs)',
-    '"climate tech" and "fintech" OR energy',  # lowercase counts once there is an uppercase AND or OR
-    '"climate tech" or "fintech" AND energy',
-    '"Acme" AND ("job cuts" and "layoffs" OR strike)',
+    "cats or dogs OR birds",  # lowercase or is a plain word: cats AND or AND dogs OR birds
+    '"climate tech" and "fintech" OR energy',
+    '"climate tech" "fintech" OR energy',  # phrases and groups get the AND too
+    'energy "climate tech" OR fintech',
+    'energy ("climate tech" OR fintech) OR birds',
+    '("climate tech") ("fintech") OR birds',
+    'NEAR("climate", "fintech", 5) energy OR birds',
 ])
 async def test_boolean_query_with_a_space_beside_or_is_refused_before_the_call(setup, query):
     """The API reads a space between two words as AND, so an unquoted phrase next to OR mixes the two."""
@@ -477,10 +481,11 @@ async def test_boolean_query_with_an_unclosed_bracket_is_refused_before_the_call
     "+Tesla -Musk",
     "Tesla OR Rivian -Musk",  # not documented: left to the API
     '"a bracket in quotes)" OR joy',
-    '"climate tech" and "fintech" or energy',  # only lowercase: plain words
-    "cats or dogs OR birds",
+    '"climate tech" or "fintech" AND energy',  # lowercase or is a plain word: every operator is AND
     '("climate tech" and "fintech") OR energy',
-    '"supply AND demand" and "oil" or gas',  # an operator inside quotes is not one
+    '"supply OR demand" oil',  # an operator inside quotes is not one
+    'birds OR NEAR("climate", "fintech", 5)',
+    'birds OR NEAR ("climate", "fintech", 5)',
 ])
 async def test_valid_boolean_queries_reach_the_api_unchanged(setup, query):
     """The local check never refuses what the API accepts, and never rewrites a query."""

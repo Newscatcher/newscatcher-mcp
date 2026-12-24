@@ -9,13 +9,13 @@ No newer API version needed.
 ### Fixed
 
 - `list_articles` and `count_articles`: a query with an unquoted phrase beside OR, such as `AI OR artificial
-  intelligence`, passed the local check and was then refused by the API, which reads a space between words as AND. It is
+  intelligence`, passed the local check and was then refused by the API, which reads a space between words, phrases or
+  groups as AND. A lowercase `and` or `or` is a plain word, so `cats or dogs OR birds` is refused as well. Both are
   now caught before the call, with a message that says so and shows the fix. Unpaired parentheses are caught as well.
-- The same check reads lowercase `and`, `or` and `not` as operators when the query also has an uppercase AND or OR, as
-  the API does: `"climate tech" and "fintech" OR energy` is caught, and `cats or dogs OR birds` goes through.
 
 ### Changed
 
+- The query syntax guide says that operators are uppercase only.
 - The `query` description of `list_articles`, the query syntax guide and the `news-query-writing` and `newscatcher`
   skills say that a space means AND, that phrases need quotes and that AND and OR need parentheses. Four more skills
   (`pr-coverage-report`, `brand-crisis-monitor`, `local-news`, `event-timeline`) say how to fill in their query words.
