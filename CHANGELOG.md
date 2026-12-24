@@ -11,6 +11,8 @@ No newer API version needed.
 - `list_articles` and `count_articles`: a query with an unquoted phrase beside OR, such as `AI OR artificial
   intelligence`, passed the local check and was then refused by the API, which reads a space between words as AND. It is
   now caught before the call, with a message that says so and shows the fix. Unpaired parentheses are caught as well.
+- The same check reads lowercase `and`, `or` and `not` as operators when the query also has an uppercase AND or OR, as
+  the API does: `"climate tech" and "fintech" OR energy` is caught, and `cats or dogs OR birds` goes through.
 
 ### Changed
 

@@ -106,7 +106,8 @@ def mixes_and_or(q: str) -> bool:
 
     The API puts an AND between two plain words with only a space between them, so ``AI OR artificial intelligence``
     mixes the two as well. It adds none next to a quoted phrase or a parenthesis. ``+word`` and ``-word`` are left to
-    the API.
+    the API. Lowercase and/or/not count as operators once the query has an uppercase AND or OR; without one they are
+    plain words, and the API does not refuse them.
 
     Args:
         q (str): A boolean query.
@@ -114,9 +115,14 @@ def mixes_and_or(q: str) -> bool:
     Returns:
         bool: Whether the query mixes them.
     """
+    tokens = _TOKENS.findall(q)
+    if "AND" not in tokens and "OR" not in tokens:
+        return False
     stack: list[set[str]] = [set()]
     after_word = False
-    for t in _TOKENS.findall(q):
+    for t in tokens:
+        if t.upper() in _OPERATORS:
+            t = t.upper()
         is_word = t not in _OPERATORS and t[0] not in '"()+-'
         if t == "(":
             stack.append(set())
