@@ -26,7 +26,8 @@ Runs on the NewsCatcher MCP tools (see the `newscatcher` skill for setup, costs 
 1. `search_news(query="<City> <topic>", countries=["<CC>"], window="7d", limit=30)`; in non-English places use the local
    language and name (`languages=["it"]`, "Comune di Bologna").
 2. Pin the local press: note the local outlets that appear and rerun with `sources=["<local outlet domains>"]`.
-3. Exact place mentions or older items: `list_articles(query="\"<City>\" AND (<topic words>)", countries=["<CC>"], from="<start>", search_in=["title"], page_size=50)`.
+3. Exact place mentions or older items: `list_articles(query="\"<City>\" AND (<topic words>)", countries=["<CC>"], from="<start>", search_in=["title"], page_size=50)`
+   (topic words joined with OR, each phrase in quotes).
 4. Activity trend (optional): `count_articles(queries=["\"<City>\" AND (<topic words>)"], from="<90 days ago>", countries=["<CC>"], interval="week")`.
 
 ## Deliver

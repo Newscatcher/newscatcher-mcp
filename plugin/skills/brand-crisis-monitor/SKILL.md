@@ -26,7 +26,8 @@ Runs on the NewsCatcher MCP tools (`search_news`, `get_story`, `count_articles`,
 3. Volume and trend:
    `count_articles(queries=["\"<Brand>\" AND (<issue words>)", "\"<Brand>\""], from="7d", interval="day")`, which gives
    the issue's daily coverage and its share of all coverage of the brand. Keep the brand name in quotes and the
-   issue words specific to this issue (the same words in steps 3 and 4).
+   issue words specific to this issue (the same words in steps 3 and 4), joined with OR, each phrase in quotes:
+   `(boycott OR "price increase")`.
 4. Tier-1 pickup: `list_articles(query="\"<Brand>\" AND (<issue words>)", from="7d", top_sources="top 100 US", tally="source", tally_pages=2)`
    (or the brand's main market, e.g. "top 100 GB"): its "distinct values" is the number of tier-1 outlets.
 5. Spread (optional): step 1 with `languages=[…]` or `countries=[…]` for key markets.

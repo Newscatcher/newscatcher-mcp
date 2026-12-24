@@ -13,6 +13,7 @@ from fastmcp import Client
 
 from src.config import load_config
 from src.server import build_server
+from src.tools.params import check_boolean_query
 from tests.test_tools import BANNED
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -129,3 +130,29 @@ def test_no_key_or_secret_in_the_plugin():
         if f.is_file() and f.suffix in {".json", ".md", ".mjs"}:
             text = f.read_text(errors="ignore")
             assert not re.search(r'"x-api-key":\s*"[A-Za-z0-9]{20,}"', text), f
+
+
+def boolean_queries(text: str) -> list[str]:
+    """The queries a skill gives list_articles or count_articles, with each <placeholder> as one plain word.
+
+    Args:
+        text (str): A SKILL.md.
+
+    Returns:
+        list[str]: The queries, unescaped.
+    """
+    string = r'"((?:\\.|[^"\\])*)"'
+    queries = re.findall(r"list_articles\(query=" + string, text)
+    for listed in re.findall(r"count_articles\(queries=\[(.*?)\]", text):
+        queries += re.findall(string, listed)
+    return [re.sub(r"<[^<>]*>", "word", q.replace('\\"', '"')) for q in queries]
+
+
+def test_boolean_queries_in_skills_pass_the_query_check():
+    """Every query a skill gives list_articles or count_articles is one the server accepts."""
+    queries = [q for skill in SKILLS for q in boolean_queries((skill / "SKILL.md").read_text(encoding="utf-8"))]
+    assert len(queries) >= 20
+    for query in queries:
+        check_boolean_query(query)
+    with pytest.raises(ValueError):
+        check_boolean_query(boolean_queries('`list_articles(query="\\"<Company>\\" AND (job cuts OR layoffs)")`')[0])

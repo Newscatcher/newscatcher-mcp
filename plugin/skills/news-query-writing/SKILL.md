@@ -15,6 +15,8 @@ Get the right articles: precise enough to exclude namesakes, broad enough to cat
 ## list_articles / count_articles (boolean, exact)
 - Bare words are ANDed: `Tesla recall` = Tesla AND recall.
 - Phrases in quotes: `"Bank of America"`; synonyms in OR groups: `(layoff OR layoffs OR "job cuts" OR redundancies)`.
+- Never mix AND and OR at one level, and remember a space is an AND: `AI OR artificial intelligence` is refused, write
+  `AI OR "artificial intelligence"`; `A AND B OR C` is refused, write `(A AND B) OR C`.
 - Namesakes: add context — `"Mercury" AND (bank OR fintech OR banking)`, `"Shell" AND (oil OR energy OR "Royal Dutch")`.
 - Proximity: `NEAR("Nvidia", "export controls", 10)`.
 - Wildcards: `regulat*`. Must/must-not: `+Tesla -Musk`.

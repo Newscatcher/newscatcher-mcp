@@ -437,6 +437,64 @@ async def test_fixes_model_mistakes_before_they_cost_a_call(setup):
     assert err and "Remove the characters" in bad
 
 
+@pytest.mark.parametrize("query", [
+    "AI OR artificial intelligence",  # a space is an AND: AI OR artificial AND intelligence
+    "startup OR venture capital",
+    "python AND (machine learning OR AI)",
+    "electric cars OR EV",
+    "supply and demand OR prices",
+    '"Acme" AND (job cuts OR layoffs)',
+    "cats or dogs OR birds",  # lowercase or is a plain word: cats AND or AND dogs OR birds
+    '"climate tech" and "fintech" OR energy',
+    '"climate tech" "fintech" OR energy',  # phrases and groups get the AND too
+    'energy "climate tech" OR fintech',
+    'energy ("climate tech" OR fintech) OR birds',
+    '("climate tech") ("fintech") OR birds',
+    'NEAR("climate", "fintech", 5) energy OR birds',
+])
+async def test_boolean_query_with_a_space_beside_or_is_refused_before_the_call(setup, query):
+    """The API reads a space between two words as AND, so an unquoted phrase next to OR mixes the two."""
+    h = setup(lambda c: {"json": {"articles": [], "total_hits": 0}})
+    text, err = await h.call("list_articles", {"query": query})
+    assert err and "can't be mixed" in text and "space between words counts as AND" in text
+    assert not h.calls
+
+
+@pytest.mark.parametrize("query", ["(Tesla OR Rivian", "Tesla OR Rivian)", ")Tesla("])
+async def test_boolean_query_with_an_unclosed_bracket_is_refused_before_the_call(setup, query):
+    """An unbalanced parenthesis is named before a call is spent."""
+    h = setup(lambda c: {"json": {"articles": [], "total_hits": 0}})
+    text, err = await h.call("list_articles", {"query": query})
+    assert err and "parenthes" in text
+    assert not h.calls
+
+
+@pytest.mark.parametrize("query", [
+    "Tesla recall",
+    "AI OR ML OR NLP",
+    'AI OR "artificial intelligence"',
+    "startup OR (venture capital)",
+    "(electric cars) OR EV",
+    'Nvidia chips AND (earnings OR guidance) NOT "stock split"',
+    '("climate change" OR "global warming") AND (conference* OR summit) AND NEAR("Paris agreement", implementation, 15)',
+    '("Apple" OR "Google") AND "smartphone market" AND NOT ("Samsung" OR "Huawei")',
+    "+Tesla -Musk",
+    "Tesla OR Rivian -Musk",  # not documented: left to the API
+    '"a bracket in quotes)" OR joy',
+    '"climate tech" or "fintech" AND energy',  # lowercase or is a plain word: every operator is AND
+    '("climate tech" and "fintech") OR energy',
+    '"supply OR demand" oil',  # an operator inside quotes is not one
+    'birds OR NEAR("climate", "fintech", 5)',
+    'birds OR NEAR ("climate", "fintech", 5)',
+])
+async def test_valid_boolean_queries_reach_the_api_unchanged(setup, query):
+    """The local check never refuses what the API accepts, and never rewrites a query."""
+    h = setup(lambda c: {"json": {"articles": [], "total_hits": 0}})
+    _, err = await h.call("list_articles", {"query": query})
+    assert not err
+    assert h.calls[0].body["q"] == query
+
+
 async def test_top_sources_normalised_and_checked(setup):
     h = setup(lambda c: {"json": {"query": "q", "total_hits": 0, "results": []}})
     await h.call("list_articles", {"query": "q", "top_sources": "top 200"})
