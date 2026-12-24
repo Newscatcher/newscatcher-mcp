@@ -104,9 +104,9 @@ _TOKENS = re.compile(r'"[^"]*"|\(|\)|[^\s()"]+')
 def mixes_and_or(q: str) -> bool:
     """True when AND and OR appear side by side in one parenthesis group (outside quotes); the API refuses that.
 
-    The API puts an AND between two plain words with only a space between them, so ``AI OR artificial intelligence``
-    mixes the two as well. It adds none next to a quoted phrase or a parenthesis. ``+word`` and ``-word`` are left to
-    the API.
+    The API reads a space between two terms (words, quoted phrases or parenthesis groups) as AND, so
+    ``AI OR artificial intelligence`` mixes the two as well. Only uppercase operators count: a lowercase ``or`` is a
+    plain word. ``+word``, ``-word`` and terms with no space between them are left to the API.
 
     Args:
         q (str): A boolean query.
@@ -115,21 +115,23 @@ def mixes_and_or(q: str) -> bool:
         bool: Whether the query mixes them.
     """
     stack: list[set[str]] = [set()]
-    after_word = False
-    for t in _TOKENS.findall(q):
-        is_word = t not in _OPERATORS and t[0] not in '"()+-'
-        if t == "(":
-            stack.append(set())
-        elif t == ")":
-            if len(stack) > 1:
-                stack.pop()
-        elif t in ("AND", "OR"):
-            stack[-1].add(t)
-        elif is_word and after_word:
+    term_end = -1  # where the previous term ended, -1 when the previous token was not a term
+    previous = ""
+    for m in _TOKENS.finditer(q):
+        t = m.group()
+        starts_term = t not in _OPERATORS and t[0] not in ")+-" and not (t == "(" and previous == "NEAR")
+        if starts_term and 0 <= term_end < m.start():
             stack[-1].add("AND")
+        if t in ("AND", "OR"):
+            stack[-1].add(t)
         if {"AND", "OR"} <= stack[-1]:
             return True
-        after_word = is_word
+        if t == "(":
+            stack.append(set())
+        elif t == ")" and len(stack) > 1:
+            stack.pop()
+        term_end = m.end() if t == ")" or (starts_term and t != "(") else -1
+        previous = t
     return False
 
 
@@ -170,8 +172,8 @@ def check_boolean_query(q: str) -> str:
         raise ValueError("The parentheses don't pair up: close every ( with a ).")
     if mixes_and_or(q):
         raise ValueError(
-            "AND and OR can't be mixed at the same level, and a space between words counts as AND: quote phrases and "
-            'group with parentheses, e.g. AI OR "artificial intelligence", ("climate tech" AND fintech) OR "green fintech".'
+            "AND and OR can't be mixed at the same level, and a space between words counts as AND: write operators in "
+            'uppercase, quote phrases and group with parentheses, e.g. AI OR "artificial intelligence", ("climate tech" AND fintech) OR "green fintech".'
         )
     return q
 
