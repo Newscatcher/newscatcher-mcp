@@ -97,11 +97,16 @@ def news_filters(
 
 
 _BAD_CHARS = re.compile(r"[\[\]/\\:^]")
+_OPERATORS = frozenset({"AND", "OR", "NOT"})
 _TOKENS = re.compile(r'"[^"]*"|\(|\)|[^\s()"]+')
 
 
 def mixes_and_or(q: str) -> bool:
     """True when AND and OR appear side by side in one parenthesis group (outside quotes); the API refuses that.
+
+    The API puts an AND between two plain words with only a space between them, so ``AI OR artificial intelligence``
+    mixes the two as well. It adds none next to a quoted phrase or a parenthesis. ``+word`` and ``-word`` are left to
+    the API.
 
     Args:
         q (str): A boolean query.
@@ -110,9 +115,9 @@ def mixes_and_or(q: str) -> bool:
         bool: Whether the query mixes them.
     """
     stack: list[set[str]] = [set()]
+    after_word = False
     for t in _TOKENS.findall(q):
-        if t.startswith('"'):
-            continue
+        is_word = t not in _OPERATORS and t[0] not in '"()+-'
         if t == "(":
             stack.append(set())
         elif t == ")":
@@ -120,9 +125,29 @@ def mixes_and_or(q: str) -> bool:
                 stack.pop()
         elif t in ("AND", "OR"):
             stack[-1].add(t)
-            if {"AND", "OR"} <= stack[-1]:
-                return True
+        elif is_word and after_word:
+            stack[-1].add("AND")
+        if {"AND", "OR"} <= stack[-1]:
+            return True
+        after_word = is_word
     return False
+
+
+def unbalanced_parentheses(q: str) -> bool:
+    """True when a parenthesis outside quotes is never closed or never opened.
+
+    Args:
+        q (str): A boolean query.
+
+    Returns:
+        bool: Whether the parentheses do not pair up.
+    """
+    depth = 0
+    for t in _TOKENS.findall(q):
+        depth += (t == "(") - (t == ")")
+        if depth < 0:
+            return True
+    return depth != 0
 
 
 def check_boolean_query(q: str) -> str:
@@ -141,10 +166,12 @@ def check_boolean_query(q: str) -> str:
         raise ValueError(
             "Remove the characters [ ] / \\ : ^ from the query (field:value syntax is not supported; use search_in instead)."
         )
+    if unbalanced_parentheses(q):
+        raise ValueError("The parentheses don't pair up: close every ( with a ).")
     if mixes_and_or(q):
         raise ValueError(
-            "AND and OR can't be mixed at the same level: group with parentheses, e.g. "
-            '("climate tech" AND fintech) OR "green fintech".'
+            "AND and OR can't be mixed at the same level, and a space between words counts as AND: quote phrases and "
+            'group with parentheses, e.g. AI OR "artificial intelligence", ("climate tech" AND fintech) OR "green fintech".'
         )
     return q
 

@@ -80,7 +80,8 @@ Confirm with the user before standard/max runs, runs over 20 companies, hourly m
 - search_news: start with effort=medium; use group=story when you want distinct events, min_newsrooms to keep only
   stories several newsrooms covered, window (`2h`, `1d`, `7d`, `30d`) for recency.
 - list_articles is exact boolean matching: quote names (`"Goldman Sachs"`), OR synonyms (`(layoff OR layoffs OR
-  "job cuts")`), search_in=["title"] for precision. When paging keep `to` fixed to the first page's window end.
+  "job cuts")`), always quote phrases next to OR (a space means AND, and AND can't sit beside OR without parentheses),
+  search_in=["title"] for precision. When paging keep `to` fixed to the first page's window end.
 - Cite every claim with the article link; say when coverage is thin (1 newsroom) or one-sided.
 - Research runs take minutes: start_research, then get_research(run_id, wait_seconds=120–300). Show at most 25
   rows; its "Counts over all N rows" line gives totals (types, actors, investors, amounts) without paging.

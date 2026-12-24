@@ -19,8 +19,9 @@ Runs on the NewsCatcher MCP tools (`list_articles`, `count_articles`, `search_ne
   your first line.
 
 ## Build the query
-One boolean query for the clips: `"<Company>" AND ("<product or deal name>" OR <2–3 distinctive words>)`, matched in
-headlines (`search_in=["title"]`) so clips are about the announcement. Check it once with
+One boolean query for the clips: `"<Company>" AND ("<product or deal name>" OR <2–3 distinctive words>)`
+(words joined with OR, each phrase in quotes), matched in headlines (`search_in=["title"]`) so clips are about
+the announcement. Check it once with
 `list_articles(query=<Q>, from=<start>, search_in=["title"], page_size=10, sort="relevance")`: if more than two of the
 ten are off topic, tighten the words (the deal's exact name, a required second term) and check again; count only
 with a query whose check shows at most two off-topic clips. Under 10 matches in total, widen to

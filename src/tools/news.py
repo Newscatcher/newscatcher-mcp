@@ -211,7 +211,9 @@ def register_news_tools(mcp: FastMCP, config: Config) -> None:
             Field(
                 description=(
                     'Boolean query: AND, OR, NOT, parentheses, "exact phrases", +must, -mustnot, wild*cards, '
-                    'NEAR("a", "b", 5). Example: "Nvidia" AND (earnings OR guidance) NOT "stock split".'
+                    'NEAR("a", "b", 5). A space between words means AND, and AND and OR can\'t be mixed without '
+                    'parentheses: quote every phrase and put each OR group in parentheses. '
+                    'Example: "Nvidia" AND (earnings OR "profit warning") NOT "stock split".'
                 )
             ),
         ],
