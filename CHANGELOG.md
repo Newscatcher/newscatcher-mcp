@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-29
+
+No newer API version needed.
+
+### Fixed
+
+- `list_articles` and `count_articles`: a `*` with no letter or digit before it, such as `*` alone, `(*)` or `*bank`,
+  is caught before the call. The API refuses it, and its message reads like a syntax mistake; ours says that no query
+  matches every article, that filters only narrow a query, and what to send instead.
+- `create_news_monitor` and `update_news_monitor` hold the query of an articles monitor to the same rules as
+  `list_articles`: bare wildcards, AND beside OR, unpaired parentheses and field syntax are caught before anything is
+  saved.
+
+### Changed
+
+- The `query` description of `list_articles`, the query syntax guide and the `news-query-writing`, `newscatcher`,
+  `migrate-from-newsapi-org` and `news-api-integration` skills say that at least one keyword is required and that `*`
+  only ends a word.
+
 ## [0.7.3] - 2026-12-24
 
 No newer API version needed.
