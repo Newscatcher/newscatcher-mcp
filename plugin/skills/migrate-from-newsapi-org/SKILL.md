@@ -18,13 +18,16 @@ Map each call, rewrite it, and compare results on real queries before switching.
 ## Parameter map
 | NewsAPI.org | NewsCatcher /articles |
 |---|---|
-| `q` | `q` (AND/OR/NOT, quotes, `NEAR()`, wildcards) |
+| `q` | `q`, required (AND/OR/NOT, quotes, `NEAR()`, wildcards that end a word: `regulat*`) |
 | `searchIn=title,description,content` | `search_in=title`, `title_body` (default), `summary` |
 | `from`, `to` | `from_date`, `to_date` |
 | `language` | `languages` (list) |
 | `domains`, `excludeDomains` | `sources`, `not_sources` |
 | `sortBy=publishedAt|relevancy|popularity` | `sort_by=published_at|relevancy|rank` |
 | `pageSize`, `page` | `page_size` (≤100), `page` |
+
+A call without `q` (only `domains` or `language`) needs keywords added: `/articles` refuses `q=*` with 422, also with
+filters. Use topic words, e.g. `(economy OR politics OR business)` with `sources`.
 
 Response: `articles[]` → `results[]`; `source.name` stays; `publishedAt` → `published_at`; `urlToImage` → `image_url`;
 `description` → `snippet` (short); `totalResults` → `total_hits` (exact). Also new: `language`, `country`, `rank`,

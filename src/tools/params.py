@@ -97,6 +97,7 @@ def news_filters(
 
 
 _BAD_CHARS = re.compile(r"[\[\]/\\:^]")
+_BARE_WILDCARD = re.compile(r"^\*|[\s(+!\-]\*")
 _OPERATORS = frozenset({"AND", "OR", "NOT"})
 _TOKENS = re.compile(r'"[^"]*"|\(|\)|[^\s()"]+')
 
@@ -152,6 +153,21 @@ def unbalanced_parentheses(q: str) -> bool:
     return depth != 0
 
 
+def has_bare_wildcard(q: str) -> bool:
+    """True when a ``*`` starts the query or follows a space, ``(``, ``+``, ``-`` or ``!``; the API refuses that.
+
+    A wildcard ends a word (``regulat*``). On its own it would match every article, and the API has no such query. The
+    API applies the rule inside quotes as well.
+
+    Args:
+        q (str): A boolean query.
+
+    Returns:
+        bool: Whether a wildcard has no letter or digit before it.
+    """
+    return _BARE_WILDCARD.search(q) is not None
+
+
 def check_boolean_query(q: str) -> str:
     """Catch what the boolean endpoint refuses before a call is spent.
 
@@ -167,6 +183,12 @@ def check_boolean_query(q: str) -> str:
     if _BAD_CHARS.search(q):
         raise ValueError(
             "Remove the characters [ ] / \\ : ^ from the query (field:value syntax is not supported; use search_in instead)."
+        )
+    if has_bare_wildcard(q):
+        raise ValueError(
+            "A * must follow a letter or digit, e.g. regulat*. A * alone is refused: no query matches every article, with "
+            "or without filters. Name at least one keyword or a group of topic words, e.g. (economy OR politics OR "
+            "business), and narrow it with sources, countries or languages."
         )
     if unbalanced_parentheses(q):
         raise ValueError("The parentheses don't pair up: close every ( with a ).")

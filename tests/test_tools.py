@@ -495,6 +495,41 @@ async def test_valid_boolean_queries_reach_the_api_unchanged(setup, query):
     assert h.calls[0].body["q"] == query
 
 
+BARE_WILDCARDS = ["*", "**", "(*)", "+*", "-*", "!*", "* AND Tesla", "Tesla AND (*)", "Tesla *", "*bank", '"climate *"']
+
+
+@pytest.mark.parametrize("query", BARE_WILDCARDS)
+async def test_a_bare_wildcard_is_refused_before_the_call(setup, query):
+    """No query matches every article, and the message says what to send instead."""
+    h = setup(lambda c: {"json": {"articles": [], "total_hits": 0}})
+    for tool, args in (
+        ("list_articles", {"query": query, "sources": ["reuters.com"]}),
+        ("count_articles", {"queries": [query], "from": "7d"}),
+        ("create_news_monitor", {"query": query, "endpoint": "articles"}),
+    ):
+        text, err = await h.call(tool, args)
+        assert err and "regulat*" in text and "at least one keyword" in text, tool
+    assert not h.calls
+
+
+@pytest.mark.parametrize("query", ["regulat*", "(regulat* OR law)", "+regulat*", "wom*n", "covid19*"])
+async def test_a_wildcard_after_a_letter_or_digit_reaches_the_api(setup, query):
+    """A wildcard that ends or sits inside a word is sent as given."""
+    h = setup(lambda c: {"json": {"articles": [], "total_hits": 0}})
+    _, err = await h.call("list_articles", {"query": query})
+    assert not err
+    assert h.calls[0].body["q"] == query
+
+
+@pytest.mark.parametrize(("endpoint", "refused"), [("articles", True), ("search", False)])
+async def test_new_words_for_a_monitor_follow_the_rules_of_its_endpoint(setup, endpoint, refused):
+    """Only an articles monitor takes a boolean query, so only its new words are checked."""
+    h = setup(lambda c: {"json": {"id": "nm1", "endpoint": endpoint, "params": {"q": "Tesla"}}})
+    text, err = await h.call("update_news_monitor", {"monitor_id": "nm1", "query": "AI OR artificial intelligence"})
+    assert err is refused, text
+    assert [c.method for c in h.calls] == (["GET"] if refused else ["GET", "PATCH"])
+
+
 async def test_top_sources_normalised_and_checked(setup):
     h = setup(lambda c: {"json": {"query": "q", "total_hits": 0, "results": []}})
     await h.call("list_articles", {"query": "q", "top_sources": "top 200"})

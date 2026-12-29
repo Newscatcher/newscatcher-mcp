@@ -19,7 +19,9 @@ Get the right articles: precise enough to exclude namesakes, broad enough to cat
   `AI OR "artificial intelligence"`; `A AND B OR C` is refused, write `(A AND B) OR C`.
 - Namesakes: add context — `"Mercury" AND (bank OR fintech OR banking)`, `"Shell" AND (oil OR energy OR "Royal Dutch")`.
 - Proximity: `NEAR("Nvidia", "export controls", 10)`.
-- Wildcards: `regulat*`. Must/must-not: `+Tesla -Musk`.
+- Wildcards end a word: `regulat*`. Must/must-not: `+Tesla -Musk`.
+- Never send `*` alone or in front of a word: it is refused, also with filters. "Everything from these sources"
+  needs topic words: `(economy OR politics OR business)` with `sources`, `countries` or `languages`.
 - Where: `search_in=["title"]` for articles about the subject (precise); `title_body` (default) for any mention;
   `title_body_translated` to match other languages through their English translation.
 - Volume sanity: `count_only=true` first. Thousands for a niche topic usually means the query is too loose.
