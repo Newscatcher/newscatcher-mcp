@@ -19,6 +19,7 @@ Base URL `https://api.newscatcherapi.com/news-api`, header `x-api-key: <key>`. O
 ## Patterns
 - **Keep keys server-side.** Never ship the key to a browser or mobile app; proxy through your backend.
 - **POST with a JSON body** for anything non-trivial; list params can be arrays.
+- **`q` on /articles needs a keyword:** `*` alone is a 422, also with filters; a wildcard ends a word (`regulat*`).
 - **Paging /articles:** read `window.to` from page 1 and send it as `to_date` on every next page, so all pages cover
   the same set. Stop at `page * page_size >= min(total_hits, 1000)`; narrow the window for more.
 - **Story-aware UIs:** show one card per `story.id` (`collapse=story`) with `story.newsrooms` as "N outlets".

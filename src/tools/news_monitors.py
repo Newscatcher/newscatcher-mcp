@@ -24,6 +24,7 @@ from src.tools.params import (
     Languages,
     Sources,
     TopSources,
+    check_boolean_query,
     drop_none,
     items,
     news_filters,
@@ -446,6 +447,21 @@ def render_results(data: dict[str, Any], limit: int | None, sent: dict[Any, Any]
     return "\n".join([head, *out])
 
 
+def check_articles_query(query: str) -> None:
+    """Hold an articles monitor to the rules of a list_articles query, before anything is saved.
+
+    Args:
+        query (str): The boolean query.
+
+    Raises:
+        UserError: The API would refuse the query; the message says how to fix it.
+    """
+    try:
+        check_boolean_query(query)
+    except ValueError as err:
+        raise UserError(f"query: {err}") from err
+
+
 def monitor_params(
     query: str,
     *,
@@ -696,6 +712,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
             raise UserError("window_hours only applies to search monitors: an articles monitor reads on from where its last check stopped.")
         if endpoint == "search" and max_articles is not None:
             raise UserError("max_articles only applies to articles monitors: a search monitor sends up to limit results a check.")
+        if endpoint == "articles":
+            check_articles_query(query)
         params = monitor_params(
             query,
             endpoint=endpoint,
@@ -975,6 +993,8 @@ def register_news_monitor_tools(mcp: FastMCP, config: Config) -> None:
         if query is not None or needed is not None:
             current = await call.client.get("news", f"/monitors/{mid}")
         if query is not None and current is not None:
+            if current.get("endpoint") == "articles":
+                check_articles_query(query)
             body["params"] = {**(current.get("params") or {}), "q": query}
         widened = False
         if needed is not None and current is not None and current.get("endpoint") != "articles":

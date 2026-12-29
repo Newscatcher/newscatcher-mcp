@@ -20,9 +20,10 @@ GUIDES: dict[str, dict[str, str]] = {
 - group: `diverse` (default), `story` (one article per story: distinct events), `all`.
 
 ## list_articles / count_articles (boolean, exact)
-- Operators, in uppercase (a lowercase `or` is searched as a word): `AND`, `OR`, `NOT`, parentheses, `"exact phrase"`, `+must`, `-mustnot`, `wild*`, `NEAR("a", "b", 5)`.
+- Operators, in uppercase (a lowercase `or` is searched as a word): `AND`, `OR`, `NOT`, parentheses, `"exact phrase"`, `+must`, `-mustnot`, `regulat*`, `NEAR("a", "b", 5)`.
 - Bare words are all required: `Tesla recall` = Tesla AND recall. Use OR for synonyms: `(layoff OR layoffs OR "job cuts")`.
 - AND and OR can't be mixed at the same level, and a space counts as AND: `AI OR artificial intelligence` is refused, `AI OR "artificial intelligence"` works. Group the rest: `(Tesla AND recall) OR "battery fire"`.
+- At least one keyword is required. `*` ends a word (`regulat*`); `*` alone, or `*` before a word, is refused, also with filters: no query matches every article. For broad coverage of some sources or countries, use topic words: `(economy OR politics OR business)`.
 - Quote company names with spaces: `"Goldman Sachs"`. Add an AND clause to avoid namesakes: `"Apple" AND (iPhone OR Cupertino OR "Tim Cook")`.
 - search_in: `title` for headline mentions only (more precise), `title_body` (default), `*_translated` to match the English translation of other languages.
 - from / to: ISO dates or phrases (`30 days ago`). Up to 12 months back. When paging, keep `to` fixed to the first page's window end.

@@ -81,6 +81,7 @@ Confirm with the user before standard/max runs, runs over 20 companies, hourly m
   stories several newsrooms covered, window (`2h`, `1d`, `7d`, `30d`) for recency.
 - list_articles is exact boolean matching: quote names (`"Goldman Sachs"`), OR synonyms (`(layoff OR layoffs OR
   "job cuts")`), always quote phrases next to OR (a space means AND, and AND can't sit beside OR without parentheses),
+  give at least one keyword (`*` alone is refused, also with filters; `regulat*` works),
   search_in=["title"] for precision. When paging keep `to` fixed to the first page's window end.
 - Cite every claim with the article link; say when coverage is thin (1 newsroom) or one-sided.
 - Research runs take minutes: start_research, then get_research(run_id, wait_seconds=120–300). Show at most 25

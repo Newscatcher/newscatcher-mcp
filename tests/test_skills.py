@@ -156,3 +156,17 @@ def test_boolean_queries_in_skills_pass_the_query_check():
         check_boolean_query(query)
     with pytest.raises(ValueError):
         check_boolean_query(boolean_queries('`list_articles(query="\\"<Company>\\" AND (job cuts OR layoffs)")`')[0])
+
+
+def test_articles_monitor_and_code_queries_in_skills_pass_the_query_check():
+    """Saved articles queries and the /articles code samples follow the same rules as list_articles."""
+    queries = []
+    for skill in SKILLS:
+        text = (skill / "SKILL.md").read_text(encoding="utf-8")
+        for query, rest in re.findall(r'create_news_monitor\(query="((?:\\.|[^"\\])*)"([^`]*)`', text):
+            if 'endpoint="articles"' in rest:
+                queries.append(query.replace('\\"', '"'))
+        queries += re.findall(r"news-api/articles\"[\s\S]{0,300}?\bq: '([^']*)'", text)
+    assert len(queries) >= 4
+    for query in queries:
+        check_boolean_query(re.sub(r"<[^<>]*>", "word", query))
